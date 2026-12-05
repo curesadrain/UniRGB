@@ -1,34 +1,30 @@
-## UNI·RGB v0.3.0
+## UNI·RGB v0.4.0 — OpenRGB inside
 
 ### English
-**Fixes**
-- **Black window in the installer and the app (v0.2.0).** The frontend crashed on load (`ReferenceError: Cannot access … before initialization`) because of an import cycle between `api.ts` and `webFallback.ts`, so React never mounted. The cycle is gone.
-- If the UI ever fails to start again, the window now shows the error text instead of a black screen.
-- Clearer update-check errors (private repo / GitHub rate limit) instead of a raw HTTP error.
-
-**Performance**
-- The engine stops streaming LED preview frames to the window while it is hidden in the tray or minimized; demo mode stops rendering entirely while hidden.
-- No more per-frame cloning of device descriptions in the render loop.
-- The browser demo fallback is code-split and never loaded inside the desktop app.
-- LED canvases no longer force layout every animation frame (ResizeObserver, cached theme colours).
-
-**Build**
-- Releases are published only from `v*` tags; reproducible installs via `package-lock.json` + `npm ci`.
+- **Works out of the box.** OpenRGB 1.1 (SDK server) and the official signed **PawnIO 2.2.0** driver are now built into UniRGB — nothing to download separately.
+- **Full hardware access.** The installer installs PawnIO and registers the `UniRGB-OpenRGB` Windows service with a single UAC prompt, so RGB RAM and SMBus motherboards work too.
+- **Fallback without admin rights.** Portable mode or a declined UAC prompt starts a hidden OpenRGB in your session (USB devices only), with a one-click "Enable full access" banner.
+- **OpenRGB updates.** "Check for updates" now checks both UniRGB and OpenRGB (Codeberg releases) and installs OpenRGB updates from the app.
+- Already running your own OpenRGB? UniRGB detects it and uses it instead.
+- Uninstall removes the service and OpenRGB files; PawnIO stays (it is a shared driver).
 
 ### Українська
-- **Виправлено чорне вікно** в інсталяторі та застосунку v0.2.0: циклічний імпорт `api.ts ⇄ webFallback.ts` ламав запуск інтерфейсу.
-- Якщо інтерфейс не запуститься, у вікні буде текст помилки замість чорного екрана.
-- Менше навантаження: коли вікно згорнуте або сховане в трей, превʼю не передається, а демо-режим не рендериться.
+- **Працює одразу після встановлення:** OpenRGB 1.1 і офіційний драйвер **PawnIO 2.2.0** вбудовані в UniRGB.
+- Інсталятор одним запитом UAC ставить PawnIO і службу `UniRGB-OpenRGB` — працює підсвітка RAM і материнських плат.
+- Без прав адміністратора OpenRGB запускається у фоні (лише USB-пристрої), повний доступ вмикається однією кнопкою.
+- Перевірка оновлень тепер перевіряє і UniRGB, і OpenRGB.
 
 ### Русский
-- **Исправлен чёрный экран** в установщике и приложении v0.2.0: циклический импорт `api.ts ⇄ webFallback.ts` ронял запуск интерфейса.
-- Если интерфейс всё же не запустится, в окне будет текст ошибки вместо чёрного экрана.
-- Меньше нагрузка: когда окно свёрнуто или скрыто в трей, превью не передаётся, а демо-режим не рендерится.
+- **Работает сразу после установки:** OpenRGB 1.1 и официальный драйвер **PawnIO 2.2.0** встроены в UniRGB.
+- Установщик одним запросом UAC ставит PawnIO и службу `UniRGB-OpenRGB` — работает подсветка RAM и материнских плат.
+- Без прав администратора OpenRGB запускается в фоне (только USB-устройства), полный доступ включается одной кнопкой.
+- Проверка обновлений теперь проверяет и UniRGB, и OpenRGB.
 
 ### Downloads / Завантаження / Что скачивать
-- **`UniRGB_0.3.0_Windows_x64_Setup.exe`** — Nothing OS-style installer *(recommended)*.
-- **`UniRGB_0.3.0_Windows_x64_Portable.exe`** — portable, no install.
-- **`UniRGB_0.3.0_Windows_x64_ClassicNSIS.exe` / `.msi`** — classic installers.
-- **`UniRGB_0.3.0_Linux_amd64.deb`**, **`UniRGB_0.3.0_Linux_x64_Portable`** — Linux.
+- **`UniRGB_0.4.0_Windows_x64_Setup.exe`** — installer *(recommended)*.
+- **`UniRGB_0.4.0_Windows_x64_Portable.exe`** — portable.
+- **`UniRGB_0.4.0_Windows_x64_ClassicNSIS.exe` / `.msi`** — classic installers.
+- **`UniRGB_0.4.0_Linux_amd64.deb`**, **`UniRGB_0.4.0_Linux_x64_Portable`** — Linux (uses a system OpenRGB; not bundled).
 
-> If the old v0.1.0/v0.2.0 is still running in the tray, quit it first (tray → Выход).
+### Third-party
+OpenRGB is GPL-2.0 software, shipped unmodified as a separate program — source: https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1. PawnIO: https://pawnio.eu (official signed installer). See `THIRD_PARTY_NOTICES.md`.

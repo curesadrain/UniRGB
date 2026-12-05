@@ -488,7 +488,7 @@ fn elevated_install(stage: Option<&Path>, pawnio: Option<&Path>) -> Result<(), S
 
     if service_state(SERVICE_NAME).is_none() {
         let bin = format!("\"{}\"", exe.display());
-        sc(&["create", SERVICE_NAME, "binPath=", &bin, "start=", "auto", "DisplayName=", "UniRGB · OpenRGB SDK Server"])?;
+        sc(&["create", SERVICE_NAME, "binPath=", &bin, "start=", "auto", "DisplayName=", "UniRGB OpenRGB SDK Server"])?;
         let _ = sc(&["description", SERVICE_NAME, "OpenRGB SDK server used by UniRGB (localhost:6742)"]);
         let _ = sc(&["failure", SERVICE_NAME, "reset=", "86400", "actions=", "restart/3000/restart/5000/restart/30000"]);
     }
@@ -621,6 +621,9 @@ fn spawn_user_openrgb(comps: &Components, port: u16) -> Result<(), String> {
         .arg("--config")
         .arg(&cfg)
         .current_dir(&dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("Не удалось запустить OpenRGB: {e}"))?;
     *comps.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
