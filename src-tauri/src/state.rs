@@ -10,6 +10,7 @@ use std::time::Instant;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::components::ComponentsInfo;
 use crate::effects::Effect;
 use crate::model::Device;
 use crate::updater::UpdateStatus;
@@ -102,6 +103,7 @@ pub struct Snapshot {
     pub devices: Vec<Device>,
     pub status: ConnStatus,
     pub update: UpdateStatus,
+    pub components: ComponentsInfo,
     pub autostart: bool,
     pub version: String,
 }

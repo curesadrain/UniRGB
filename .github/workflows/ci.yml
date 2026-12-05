@@ -39,6 +39,11 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
 
+      - name: Fetch bundled OpenRGB + PawnIO (verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/fetch-vendor.ps1
+
       - name: Install frontend dependencies
         run: npm ci
 

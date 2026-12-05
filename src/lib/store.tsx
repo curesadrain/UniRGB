@@ -3,6 +3,7 @@ import {
   api,
   on,
   DEFAULT_EFFECT,
+  type ComponentsInfo,
   type ConnStatus,
   type Device,
   type Effect,
@@ -22,6 +23,7 @@ interface Store {
   devices: Device[];
   status: ConnStatus;
   update: UpdateStatus;
+  components: ComponentsInfo;
   autostart: boolean;
   version: string;
   updateLighting: (fn: (l: LightingState) => LightingState) => void;
@@ -33,6 +35,9 @@ interface Store {
   setAutostart: (v: boolean) => Promise<void>;
   checkForUpdates: () => Promise<void>;
   installUpdate: () => Promise<void>;
+  installComponents: () => Promise<void>;
+  checkOpenRgbUpdate: () => Promise<void>;
+  installOpenRgbUpdate: () => Promise<void>;
   toast: (msg: string) => void;
   toastMessage: { id: number; text: string } | null;
 }
@@ -77,6 +82,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (devices.length === 0) frames.clear();
       setSnap((s) => (s ? { ...s, devices } : s));
     });
+    sub<ComponentsInfo>("components", (components) => setSnap((s) => (s ? { ...s, components } : s)));
     sub<Settings>("settings", (settings) => setSnap((s) => (s ? { ...s, settings } : s)));
     sub<LightingState>("lighting", (lighting) => {
       lightingRef.current = lighting;
@@ -157,14 +163,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       },
       checkForUpdates: async () => {
+        // One button checks both UniRGB and the bundled OpenRGB.
+        const [app, orgb] = await Promise.allSettled([
+          api.checkForUpdates(),
+          snap.components.supported ? api.checkOpenRgbUpdate() : Promise.resolve(null),
+        ]);
+        if (app.status === "fulfilled") setSnap((s) => (s ? { ...s, update: app.value } : s));
+        const parts: string[] = [];
+        if (app.status === "rejected") parts.push(`UniRGB: ${app.reason}`);
+        else if (app.value.state === "upToDate") parts.push("UniRGB актуален");
+        if (orgb.status === "fulfilled" && orgb.value?.state === "upToDate") parts.push("OpenRGB актуален");
+        if (parts.length) toast(parts.join(" · "));
+      },
+      installComponents: async () => {
         try {
-          const update = await api.checkForUpdates();
-          setSnap((s) => (s ? { ...s, update } : s));
-          if (update.state === "upToDate") {
-            toast("Установлена актуальная версия UniRGB");
-          }
+          await api.installComponents();
+          toast("PawnIO и служба OpenRGB установлены");
         } catch (e) {
-          toast(`Обновление: ${e}`);
+          toast(`Компоненты: ${e}`);
+        }
+      },
+      checkOpenRgbUpdate: async () => {
+        try {
+          const u = await api.checkOpenRgbUpdate();
+          if (u.state === "upToDate") toast("OpenRGB актуален");
+        } catch (e) {
+          toast(`OpenRGB: ${e}`);
+        }
+      },
+      installOpenRgbUpdate: async () => {
+        try {
+          await api.installOpenRgbUpdate();
+          toast("OpenRGB обновлён");
+        } catch (e) {
+          toast(`Обновление OpenRGB: ${e}`);
         }
       },
       installUpdate: async () => {

@@ -1,4 +1,5 @@
 import type {
+  ComponentsInfo,
   ConnStatus,
   Device,
   Effect,
@@ -287,6 +288,19 @@ let autostart = false;
 let loopStarted = false;
 const t0 = performance.now();
 
+const components: ComponentsInfo = {
+  supported: false,
+  mode: "none",
+  openrgbVersion: null,
+  bundledOpenrgb: "1.1",
+  bundledPawnio: "2.2.0",
+  pawnioInstalled: false,
+  serviceInstalled: false,
+  busy: false,
+  update: { state: "idle" },
+  message: null,
+};
+
 function currentStatus(): ConnStatus {
   return settings.demo
     ? { state: "demo" }
@@ -361,6 +375,7 @@ export const webApi = {
       devices: activeDevices(),
       status: currentStatus(),
       update: { state: "idle" },
+      components,
       autostart,
       version: __APP_VERSION__,
     };
@@ -438,6 +453,9 @@ export const webApi = {
   async setAutostart(enabled: boolean): Promise<boolean> {
     autostart = enabled;
     return autostart;
+  },
+  async components(): Promise<ComponentsInfo> {
+    return components;
   },
   async launchMode(): Promise<LaunchMode> {
     const m = new URLSearchParams(window.location.search).get("mode");

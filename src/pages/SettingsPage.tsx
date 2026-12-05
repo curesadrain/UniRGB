@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Segmented, Switch } from "../components/Controls";
+import type { ComponentsInfo } from "../lib/api";
 import { useStore } from "../lib/store";
 
 export function SettingsPage() {
@@ -14,6 +15,10 @@ export function SettingsPage() {
     setAutostart,
     checkForUpdates,
     installUpdate,
+    components,
+    installComponents,
+    checkOpenRgbUpdate,
+    installOpenRgbUpdate,
     toast,
   } = useStore();
   const [host, setHost] = useState(settings.host);
@@ -138,6 +143,13 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
+
+      {components.supported && <ComponentsSection
+        c={components}
+        onInstall={installComponents}
+        onCheck={checkOpenRgbUpdate}
+        onUpdate={installOpenRgbUpdate}
+      />}
 
       <section className="card section">
         <div className="row between">
@@ -302,5 +314,113 @@ export function SettingsPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+const MODE_CHIP: Record<ComponentsInfo["mode"], string> = {
+  service: "СЛУЖБА · ПОЛНЫЙ ДОСТУП",
+  user: "ФОН · ТОЛЬКО USB",
+  external: "СТОРОННИЙ OPENRGB",
+  none: "НЕ ЗАПУЩЕН",
+};
+
+function ComponentsSection({
+  c,
+  onInstall,
+  onCheck,
+  onUpdate,
+}: {
+  c: ComponentsInfo;
+  onInstall: () => Promise<void>;
+  onCheck: () => Promise<void>;
+  onUpdate: () => Promise<void>;
+}) {
+  const u = c.update;
+  const needsFull = c.mode !== "external" && (!c.pawnioInstalled || !c.serviceInstalled);
+  const updating = u.state === "checking" || u.state === "downloading" || u.state === "installing";
+
+  return (
+    <section className="card section" id="components">
+      <div className="row between">
+        <div>
+          <p className="label">Встроено в UniRGB · OpenRGB {c.bundledOpenrgb} · PawnIO {c.bundledPawnio}</p>
+          <h2>OpenRGB и драйвер PawnIO</h2>
+        </div>
+        <span className={c.mode === "service" ? "chip" : "chip red"}>{MODE_CHIP[c.mode]}</span>
+      </div>
+
+      <div>
+        <div className="setting">
+          <div className="text">
+            <span>OpenRGB SDK Server</span>
+            <small>
+              {c.mode === "external"
+                ? "Порт занят другим OpenRGB — UniRGB использует его"
+                : c.openrgbVersion
+                  ? `Установлена версия ${c.openrgbVersion}`
+                  : "Ещё не установлен"}
+            </small>
+          </div>
+          <span className="mono dim">{c.openrgbVersion ? `v${c.openrgbVersion}` : "—"}</span>
+        </div>
+        <div className="setting">
+          <div className="text">
+            <span>Драйвер PawnIO</span>
+            <small>Доступ к SMBus: подсветка оперативной памяти и части материнских плат</small>
+          </div>
+          <span className={c.pawnioInstalled ? "chip" : "chip red"}>{c.pawnioInstalled ? "УСТАНОВЛЕН" : "НЕТ"}</span>
+        </div>
+        <div className="setting">
+          <div className="text">
+            <span>Служба UniRGB-OpenRGB</span>
+            <small>Работает с правами системы, стартует вместе с Windows</small>
+          </div>
+          <span className={c.serviceInstalled ? "chip" : "chip red"}>{c.serviceInstalled ? "АКТИВНА" : "НЕТ"}</span>
+        </div>
+      </div>
+
+      {u.state === "available" && (
+        <div style={{ fontWeight: 500 }}>
+          Доступен OpenRGB {u.version}
+          {u.url ? (u.size > 0 ? ` (${(u.size / (1024 * 1024)).toFixed(1)} МБ, Codeberg)` : " (Codeberg)") : " (уже внутри UniRGB)"}
+        </div>
+      )}
+      {u.state === "downloading" && (
+        <div className="mono dim" style={{ fontSize: 12.5 }}>
+          Скачивание OpenRGB {u.version}: {u.percent}%
+        </div>
+      )}
+      {u.state === "installing" && (
+        <div className="mono dim" style={{ fontSize: 12.5 }}>
+          Установка OpenRGB {u.version}…
+        </div>
+      )}
+      {(u.state === "error" || c.message) && (
+        <div className="mono" style={{ color: "var(--accent)", fontSize: 12 }}>
+          {u.state === "error" ? u.message : c.message}
+        </div>
+      )}
+
+      <div className="row" style={{ flexWrap: "wrap" }}>
+        {needsFull && (
+          <button id="btn-install-components" type="button" className="btn primary" disabled={c.busy} onClick={onInstall}>
+            {c.busy ? "Установка…" : "Включить полный доступ (PawnIO) →"}
+          </button>
+        )}
+        <button type="button" className="btn" disabled={c.busy || updating} onClick={onCheck}>
+          {u.state === "checking" ? "Проверка…" : "Проверить обновления OpenRGB"}
+        </button>
+        {u.state === "available" && (
+          <button id="btn-update-openrgb" type="button" className="btn primary" disabled={c.busy} onClick={onUpdate}>
+            Обновить OpenRGB до {u.version} →
+          </button>
+        )}
+      </div>
+      {needsFull && (
+        <div className="dim" style={{ fontSize: 12.5 }}>
+          Потребуется одно подтверждение администратора (UAC). PawnIO — официальный подписанный драйвер с pawnio.eu.
+        </div>
+      )}
+    </section>
   );
 }

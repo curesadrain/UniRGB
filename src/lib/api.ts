@@ -90,6 +90,31 @@ export type UpdateStatus =
   | { state: "installing"; version: string }
   | { state: "error"; message: string };
 
+export type OpenRgbUpdate =
+  | { state: "idle" }
+  | { state: "checking" }
+  | { state: "upToDate" }
+  | { state: "available"; version: string; url: string | null; size: number }
+  | { state: "downloading"; version: string; percent: number }
+  | { state: "installing"; version: string }
+  | { state: "error"; message: string };
+
+/** How the OpenRGB SDK server is provided. */
+export type HostMode = "none" | "external" | "service" | "user";
+
+export interface ComponentsInfo {
+  supported: boolean;
+  mode: HostMode;
+  openrgbVersion: string | null;
+  bundledOpenrgb: string;
+  bundledPawnio: string;
+  pawnioInstalled: boolean;
+  serviceInstalled: boolean;
+  busy: boolean;
+  update: OpenRgbUpdate;
+  message: string | null;
+}
+
 export interface Snapshot {
   settings: Settings;
   lighting: LightingState;
@@ -97,6 +122,7 @@ export interface Snapshot {
   devices: Device[];
   status: ConnStatus;
   update: UpdateStatus;
+  components: ComponentsInfo;
   autostart: boolean;
   version: string;
 }
@@ -163,6 +189,11 @@ export const api = {
   performUninstall: (removeData: boolean) =>
     call<void>("perform_uninstall", { removeData }, (w) => w.performUninstall(removeData)),
   closeWindow: () => call<void>("close_window", undefined, (w) => w.closeWindow()),
+  components: () => call<ComponentsInfo>("get_components", undefined, (w) => w.components()),
+  installComponents: () => call<ComponentsInfo>("install_components", undefined, (w) => w.components()),
+  checkOpenRgbUpdate: () =>
+    call<OpenRgbUpdate>("check_openrgb_update", undefined, async () => ({ state: "upToDate" }) as OpenRgbUpdate),
+  installOpenRgbUpdate: () => call<void>("install_openrgb_update", undefined, async () => {}),
   dragWindow: () => (isTauri() ? invoke<void>("drag_window") : Promise.resolve()),
   /** Tells the engine whether anyone is looking at the live preview. */
   setUiVisible: (visible: boolean) =>

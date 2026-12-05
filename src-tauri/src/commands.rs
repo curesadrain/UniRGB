@@ -6,6 +6,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
+use crate::components::Components;
 use crate::installer::LaunchMode;
 use crate::state::{Core, LightingState, Profile, Settings, Snapshot};
 use crate::updater::UpdaterState;
@@ -26,6 +27,7 @@ pub fn get_snapshot(
     app: AppHandle,
     core: State<'_, Arc<Core>>,
     updater: State<'_, Arc<UpdaterState>>,
+    comps: State<'_, Arc<Components>>,
 ) -> Snapshot {
     let g = core.lock();
     Snapshot {
@@ -35,6 +37,7 @@ pub fn get_snapshot(
         devices: g.devices.clone(),
         status: g.status.clone(),
         update: updater.get(),
+        components: comps.get(),
         autostart: autostart_enabled(&app),
         version: app.package_info().version.to_string(),
     }
@@ -81,6 +84,11 @@ pub fn update_settings(app: AppHandle, core: State<'_, Arc<Core>>, settings: Set
         let _ = w.set_theme(Some(win_theme));
     }
     let _ = app.emit("settings", &settings);
+    if reconnect {
+        // Host/port/demo changed: (re)start or release the bundled OpenRGB.
+        let app = app.clone();
+        std::thread::spawn(move || crate::components::ensure_running(&app));
+    }
     Ok(settings)
 }
 

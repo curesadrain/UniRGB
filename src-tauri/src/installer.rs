@@ -327,7 +327,30 @@ pub fn finish_install(
 }
 
 #[tauri::command]
-pub fn perform_uninstall(app: AppHandle, remove_data: bool) -> Result<(), String> {
+pub async fn perform_uninstall(app: AppHandle, remove_data: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || uninstall_blocking(&app, remove_data))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn uninstall_blocking(app: &AppHandle, remove_data: bool) -> Result<(), String> {
+    // Close any running UniRGB (not us) so it releases its OpenRGB child.
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Get-Process UniRGB -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne [int]$env:UNIRGB_SELF } | Stop-Process -Force",
+            ])
+            .env("UNIRGB_SELF", std::process::id().to_string())
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+    // OpenRGB service + files (one UAC prompt). PawnIO is a shared driver and stays.
+    let _ = crate::components::remove_all();
+
     if remove_data {
         if let Ok(cfg_dir) = app.path().app_config_dir() {
             let _ = fs::remove_dir_all(cfg_dir);

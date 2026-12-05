@@ -36,7 +36,18 @@ function statusInfo(status: ConnStatus): { title: string; sub: string } {
 function Shell() {
   const [tab, setTab] = useState<Tab>("devices");
   const [dismissedVer, setDismissedVer] = useState<string | null>(null);
-  const { lighting, status, update, version, updateLighting, installUpdate, toastMessage } = useStore();
+  const [dismissedPawn, setDismissedPawn] = useState(false);
+  const {
+    lighting,
+    status,
+    update,
+    version,
+    components,
+    updateLighting,
+    installUpdate,
+    installComponents,
+    toastMessage,
+  } = useStore();
   const st = statusInfo(status);
 
   const showUpdateBanner =
@@ -105,6 +116,61 @@ function Shell() {
       </aside>
 
       <main className="main">
+        {components.supported && components.mode === "user" && !dismissedPawn && (
+          <div className="banner" style={{ marginBottom: 24, maxWidth: 1200 }}>
+            <div className="row">
+              <span className="mark" />
+              <div>
+                <strong>Подсветка RAM и материнской платы пока недоступна</strong>
+                <div className="dim">
+                  OpenRGB работает без драйвера PawnIO — видны только USB-устройства. Установка займёт пару секунд и
+                  один запрос UAC.
+                </div>
+              </div>
+            </div>
+            <div className="row">
+              <button type="button" className="btn small" onClick={() => setDismissedPawn(true)}>
+                Позже
+              </button>
+              <button
+                id="btn-banner-pawnio"
+                type="button"
+                className="btn small primary"
+                disabled={components.busy}
+                onClick={installComponents}
+              >
+                {components.busy ? "Установка…" : "Включить полный доступ"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {components.update.state === "available" && dismissedVer !== `orgb-${components.update.version}` && (
+          <div className="banner" style={{ marginBottom: 24, maxWidth: 1200 }}>
+            <div className="row">
+              <span className="mark" />
+              <div>
+                <strong>Доступен OpenRGB {components.update.version}</strong>
+                <div className="dim">Обновление установится из настроек, подсветка перезапустится на пару секунд.</div>
+              </div>
+            </div>
+            <div className="row">
+              <button
+                type="button"
+                className="btn small"
+                onClick={() =>
+                  components.update.state === "available" && setDismissedVer(`orgb-${components.update.version}`)
+                }
+              >
+                Позже
+              </button>
+              <button type="button" className="btn small primary" onClick={() => setTab("settings")}>
+                Открыть
+              </button>
+            </div>
+          </div>
+        )}
+
         {showUpdateBanner && (
           <div className="banner" style={{ marginBottom: 24, maxWidth: 1200 }}>
             <div className="row">

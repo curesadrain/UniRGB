@@ -1,5 +1,6 @@
 mod backend;
 mod commands;
+mod components;
 mod effects;
 mod engine;
 mod installer;
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::Color;
-use tauri::{AppHandle, LogicalSize, Manager, Theme, WindowEvent};
+use tauri::{AppHandle, LogicalSize, Manager, RunEvent, Theme, WindowEvent};
 
 use installer::LaunchMode;
 use state::Core;
@@ -65,6 +66,10 @@ fn build_tray(app: &AppHandle, core: Arc<Core>) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Elevated helper mode (UAC child that installs PawnIO / the OpenRGB service).
+    if let Some(code) = components::cli_entry() {
+        std::process::exit(code);
+    }
     updater::cleanup_old_binary();
     let mode = installer::detect_launch_mode();
     let mut builder = tauri::Builder::default();
@@ -85,6 +90,7 @@ pub fn run() {
             app.manage(mode);
             let updater_state = Arc::new(UpdaterState::default());
             app.manage(updater_state.clone());
+            app.manage(Arc::new(components::Components::default()));
 
             match mode {
                 LaunchMode::Setup => {
@@ -142,6 +148,7 @@ pub fn run() {
 
                     build_tray(app.handle(), core.clone())?;
                     engine::spawn(app.handle().clone(), core);
+                    components::spawn_startup(app.handle().clone(), check_updates);
                     if check_updates {
                         updater::spawn_startup_check(app.handle().clone(), updater_state);
                     }
@@ -192,7 +199,19 @@ pub fn run() {
             updater::get_update_status,
             updater::check_for_updates,
             updater::install_update,
+            components::get_components,
+            components::install_components,
+            components::check_openrgb_update,
+            components::install_openrgb_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running UniRGB");
+        .build(tauri::generate_context!())
+        .expect("error while building UniRGB")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                // Don't leave the user-mode OpenRGB running without us.
+                if let Some(c) = app.try_state::<Arc<components::Components>>() {
+                    c.shutdown();
+                }
+            }
+        });
 }

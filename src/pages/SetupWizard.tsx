@@ -1,7 +1,7 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { Switch } from "../components/Controls";
 import { Wordmark } from "../components/Icons";
-import { api, type InstallDefaults } from "../lib/api";
+import { api, type ComponentsInfo, type InstallDefaults } from "../lib/api";
 
 function GlyphEmblem({ progress, done }: { progress: number; done: boolean }) {
   const outer = 20;
@@ -89,6 +89,8 @@ function InstallWizard() {
   const [stepLabel, setStepLabel] = useState("");
   const [exePath, setExePath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [comps, setComps] = useState<ComponentsInfo | null>(null);
+  const [compsWarning, setCompsWarning] = useState<string | null>(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = "dark";
@@ -96,6 +98,7 @@ function InstallWizard() {
       setDefaults(d);
       setInstallDir(d.installDir);
     });
+    api.components().then(setComps).catch(() => setComps(null));
   }, []);
 
   const sizeMb = defaults ? (defaults.exeSizeBytes / (1024 * 1024)).toFixed(1) : "3.0";
@@ -128,8 +131,20 @@ function InstallWizard() {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       setExePath(res.exePath);
+
+      if (comps?.supported) {
+        setProgress(90);
+        setStepLabel("04 // OPENRGB + ДРАЙВЕР PAWNIO · ПОДТВЕРДИТЕ UAC");
+        try {
+          await api.installComponents();
+        } catch (e) {
+          setCompsWarning(
+            `Драйвер PawnIO и служба OpenRGB не установлены: ${e}. UniRGB будет работать с USB-устройствами; полный доступ можно включить позже в «Настройках».`
+          );
+        }
+      }
       setProgress(100);
-      setStepLabel("04 // СИСТЕМА ГОТОВА К РАБОТЕ");
+      setStepLabel("05 // СИСТЕМА ГОТОВА К РАБОТЕ");
       setPhase("done");
     } catch (e) {
       window.clearTimeout(t1);
@@ -172,7 +187,11 @@ function InstallWizard() {
               {phase === "done" ? "UniRGB готов к запуску" : "Установка UniRGB"}
             </h1>
             <p className="mono dim" style={{ margin: 0, fontSize: 11.5 }}>
-              {sizeMb} МБ · 0 Б/С ЗАПИСЬ НА SSD · БЕЗ СЛУЖБ И ТЕЛЕМЕТРИИ
+              {sizeMb} МБ ·{" "}
+              {comps?.supported
+                ? `OPENRGB ${comps.bundledOpenrgb} + PAWNIO ${comps.bundledPawnio} ВНУТРИ`
+                : "OPENRGB НЕ ВСТРОЕН"}{" "}
+              · БЕЗ ТЕЛЕМЕТРИИ
             </p>
           </div>
         </div>
@@ -225,6 +244,13 @@ function InstallWizard() {
               </div>
             </div>
 
+            {comps?.supported && (
+              <div className="dim" style={{ fontSize: 12 }}>
+                Вместе с UniRGB установятся OpenRGB {comps.bundledOpenrgb} (служба) и драйвер PawnIO для подсветки
+                RAM и материнской платы — Windows один раз попросит подтверждение администратора.
+              </div>
+            )}
+
             {error && (
               <div className="mono" style={{ color: "var(--accent)", fontSize: 12 }}>
                 {error}
@@ -258,6 +284,11 @@ function InstallWizard() {
 
         {phase === "done" && (
           <div className="stack" style={{ gap: 20, marginTop: "auto" }}>
+            {compsWarning && (
+              <div className="mono" style={{ color: "var(--accent)", fontSize: 12 }}>
+                {compsWarning}
+              </div>
+            )}
             <div className="card" style={{ padding: "14px 18px", borderRadius: 18 }}>
               <p className="label" style={{ marginBottom: 4 }}>
                 РАСПОЛОЖЕНИЕ
