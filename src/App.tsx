@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Slider, Switch } from "./components/Controls";
 import { Wordmark } from "./components/Icons";
-import type { ConnStatus } from "./lib/api";
+import { api, type ConnStatus, type LaunchMode } from "./lib/api";
 import { StoreProvider, useStore } from "./lib/store";
 import { DevicesPage } from "./pages/DevicesPage";
 import { ProfilesPage } from "./pages/ProfilesPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SetupWizard } from "./pages/SetupWizard";
 import { SyncPage } from "./pages/SyncPage";
 
 type Tab = "devices" | "sync" | "profiles" | "settings";
@@ -114,6 +115,31 @@ function Shell() {
 }
 
 export default function App() {
+  const [mode, setMode] = useState<LaunchMode | null>(null);
+
+  useEffect(() => {
+    api
+      .launchMode()
+      .then(setMode)
+      .catch(() => setMode("app"));
+  }, []);
+
+  if (!mode) {
+    return (
+      <div className="boot">
+        <div className="boot-dots" aria-label="Загрузка">
+          <i />
+          <i />
+          <i />
+        </div>
+      </div>
+    );
+  }
+
+  if (mode === "setup" || mode === "uninstall") {
+    return <SetupWizard mode={mode} />;
+  }
+
   return (
     <StoreProvider>
       <Shell />

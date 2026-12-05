@@ -4,6 +4,10 @@ import {
   type Device,
   type Effect,
   type Frame,
+  type InstallDefaults,
+  type InstallOptions,
+  type InstallResult,
+  type LaunchMode,
   type LightingState,
   type Profile,
   type Rgb,
@@ -421,6 +425,33 @@ export const webApi = {
   async setAutostart(enabled: boolean): Promise<boolean> {
     autostart = enabled;
     return autostart;
+  },
+  async launchMode(): Promise<LaunchMode> {
+    const m = new URLSearchParams(window.location.search).get("mode");
+    if (m === "setup" || m === "uninstall") return m;
+    return "app";
+  },
+  async installDefaults(): Promise<InstallDefaults> {
+    return {
+      installDir: "C:\\Users\\User\\AppData\\Local\\Programs\\UniRGB",
+      exeSizeBytes: 3_120_000,
+      existingInstall: false,
+      version: "0.1.0",
+      platform: "windows",
+    };
+  },
+  async performInstall(opts: InstallOptions): Promise<InstallResult> {
+    await new Promise((r) => setTimeout(r, 900));
+    return { exePath: `${opts.installDir}\\UniRGB.exe` };
+  },
+  async finishInstall(_args: { launch: boolean; exePath: string | null; portable: boolean }): Promise<void> {
+    window.location.search = "";
+  },
+  async performUninstall(_removeData: boolean): Promise<void> {
+    await new Promise((r) => setTimeout(r, 700));
+  },
+  async closeWindow(): Promise<void> {
+    window.close();
   },
   on<T>(event: string, cb: (payload: T) => void): Promise<() => void> {
     let set = listeners.get(event);

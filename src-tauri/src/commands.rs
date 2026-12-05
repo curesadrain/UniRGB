@@ -6,12 +6,18 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
+use crate::installer::LaunchMode;
 use crate::state::{Core, LightingState, Profile, Settings, Snapshot};
 
 type Cmd<T> = Result<T, String>;
 
 fn autostart_enabled(app: &AppHandle) -> bool {
     app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn get_launch_mode(mode: State<'_, LaunchMode>) -> LaunchMode {
+    *mode
 }
 
 #[tauri::command]
@@ -60,6 +66,14 @@ pub fn update_settings(app: AppHandle, core: State<'_, Arc<Core>>, settings: Set
     }
     drop(g);
     core.save_settings(&settings)?;
+    if let Some(w) = app.get_webview_window("main") {
+        let win_theme = if settings.theme == "light" {
+            tauri::Theme::Light
+        } else {
+            tauri::Theme::Dark
+        };
+        let _ = w.set_theme(Some(win_theme));
+    }
     let _ = app.emit("settings", &settings);
     Ok(settings)
 }

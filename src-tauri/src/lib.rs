@@ -2,6 +2,7 @@ mod backend;
 mod commands;
 mod effects;
 mod engine;
+mod installer;
 mod model;
 mod openrgb;
 mod state;
@@ -10,8 +11,10 @@ use std::sync::Arc;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WindowEvent};
+use tauri::window::Color;
+use tauri::{AppHandle, Manager, Theme, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
+use installer::LaunchMode;
 use state::Core;
 
 fn show_main(app: &AppHandle) {
@@ -53,11 +56,12 @@ fn build_tray(app: &AppHandle, core: Arc<Core>) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mode = installer::detect_launch_mode();
     let mut builder = tauri::Builder::default();
 
-    // Must be registered first: focuses the running instance instead of starting a new one.
+    // Only lock single-instance in normal App mode so Setup can spawn the installed app cleanly.
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-    {
+    if mode == LaunchMode::App {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);
         }));
@@ -68,23 +72,68 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
         ))
-        .setup(|app| {
-            let dir = app
-                .path()
-                .app_config_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("unirgb"));
-            let core = Arc::new(Core::load(dir));
-            app.manage(core.clone());
+        .setup(move |app| {
+            app.manage(mode);
 
-            build_tray(app.handle(), core.clone())?;
+            match mode {
+                LaunchMode::Setup => {
+                    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                        .title("Установка UniRGB")
+                        .inner_size(620.0, 560.0)
+                        .resizable(false)
+                        .maximizable(false)
+                        .decorations(false)
+                        .theme(Some(Theme::Dark))
+                        .background_color(Color(0, 0, 0, 255))
+                        .center()
+                        .visible(true)
+                        .build()?;
+                }
+                LaunchMode::Uninstall => {
+                    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                        .title("Удаление UniRGB")
+                        .inner_size(520.0, 380.0)
+                        .resizable(false)
+                        .maximizable(false)
+                        .decorations(false)
+                        .theme(Some(Theme::Dark))
+                        .background_color(Color(0, 0, 0, 255))
+                        .center()
+                        .visible(true)
+                        .build()?;
+                }
+                LaunchMode::App => {
+                    let dir = app
+                        .path()
+                        .app_config_dir()
+                        .unwrap_or_else(|_| std::env::temp_dir().join("unirgb"));
+                    let core = Arc::new(Core::load(dir));
+                    app.manage(core.clone());
 
-            let minimized =
-                std::env::args().any(|a| a == "--minimized") || core.lock().settings.start_minimized;
-            if !minimized {
-                show_main(app.handle());
+                    let (minimized, is_light) = {
+                        let g = core.lock();
+                        let m = std::env::args().any(|a| a == "--minimized") || g.settings.start_minimized;
+                        (m, g.settings.theme == "light")
+                    };
+
+                    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                        .title("UniRGB")
+                        .inner_size(1180.0, 760.0)
+                        .min_inner_size(900.0, 600.0)
+                        .theme(Some(if is_light { Theme::Light } else { Theme::Dark }))
+                        .background_color(if is_light {
+                            Color(233, 233, 231, 255)
+                        } else {
+                            Color(0, 0, 0, 255)
+                        })
+                        .center()
+                        .visible(!minimized)
+                        .build()?;
+
+                    build_tray(app.handle(), core.clone())?;
+                    engine::spawn(app.handle().clone(), core);
+                }
             }
-
-            engine::spawn(app.handle().clone(), core);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -103,6 +152,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_launch_mode,
             commands::get_snapshot,
             commands::set_lighting,
             commands::update_settings,
@@ -111,6 +161,12 @@ pub fn run() {
             commands::apply_profile,
             commands::delete_profile,
             commands::set_autostart,
+            installer::get_install_defaults,
+            installer::perform_install,
+            installer::finish_install,
+            installer::perform_uninstall,
+            installer::close_window,
+            installer::drag_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UniRGB");

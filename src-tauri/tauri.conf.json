@@ -10,26 +10,15 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "UniRGB",
-        "width": 1180,
-        "height": 760,
-        "minWidth": 900,
-        "minHeight": 600,
-        "visible": false,
-        "center": true,
-        "backgroundColor": "#000000"
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:"
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi", "deb", "appimage"],
+    "publisher": "curesadrain",
+    "targets": ["nsis", "msi", "deb"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -37,6 +26,17 @@
       "icons/icon.png",
       "icons/icon.ico"
     ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Russian", "English"],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "nsis/header.bmp",
+        "sidebarImage": "nsis/sidebar.bmp",
+        "startMenuFolder": "UniRGB"
+      }
+    },
     "shortDescription": "Управление всей RGB-подсветкой ПК",
     "longDescription": "UniRGB — единое приложение для управления RGB-подсветкой всех устройств компьютера через OpenRGB."
   }
