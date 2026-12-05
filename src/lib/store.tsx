@@ -4,6 +4,8 @@ import {
   on,
   DEFAULT_EFFECT,
   type ComponentsInfo,
+  type ConflictAction,
+  type ConflictsState,
   type ConnStatus,
   type Device,
   type Effect,
@@ -24,6 +26,7 @@ interface Store {
   status: ConnStatus;
   update: UpdateStatus;
   components: ComponentsInfo;
+  conflicts: ConflictsState;
   autostart: boolean;
   version: string;
   updateLighting: (fn: (l: LightingState) => LightingState) => void;
@@ -36,6 +39,8 @@ interface Store {
   checkForUpdates: () => Promise<void>;
   installUpdate: () => Promise<void>;
   installComponents: () => Promise<void>;
+  scanConflicts: () => Promise<void>;
+  resolveConflict: (id: string, action: ConflictAction) => Promise<void>;
   checkOpenRgbUpdate: () => Promise<void>;
   installOpenRgbUpdate: () => Promise<void>;
   toast: (msg: string) => void;
@@ -82,6 +87,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (devices.length === 0) frames.clear();
       setSnap((s) => (s ? { ...s, devices } : s));
     });
+    sub<ConflictsState>("conflicts", (conflicts) => setSnap((s) => (s ? { ...s, conflicts } : s)));
     sub<ComponentsInfo>("components", (components) => setSnap((s) => (s ? { ...s, components } : s)));
     sub<Settings>("settings", (settings) => setSnap((s) => (s ? { ...s, settings } : s)));
     sub<LightingState>("lighting", (lighting) => {
@@ -174,6 +180,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         else if (app.value.state === "upToDate") parts.push("UniRGB актуален");
         if (orgb.status === "fulfilled" && orgb.value?.state === "upToDate") parts.push("OpenRGB актуален");
         if (parts.length) toast(parts.join(" · "));
+      },
+      scanConflicts: async () => {
+        try {
+          const c = await api.scanConflicts();
+          toast(c.items.length ? `Найдено программ: ${c.items.length}` : "Конфликтующих программ не найдено");
+        } catch (e) {
+          toast(`Сканирование: ${e}`);
+        }
+      },
+      resolveConflict: async (id, action) => {
+        try {
+          await api.resolveConflict(id, action);
+          toast(
+            action === "uninstall"
+              ? "Запущен деинсталлятор программы"
+              : action === "restore"
+                ? "Автозапуск программы возвращён"
+                : action === "disable"
+                  ? "Программа остановлена и убрана из автозапуска"
+                  : "Программа остановлена до перезагрузки"
+          );
+        } catch (e) {
+          toast(`Не удалось: ${e}`);
+        }
       },
       installComponents: async () => {
         try {

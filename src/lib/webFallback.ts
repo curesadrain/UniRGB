@@ -376,6 +376,7 @@ export const webApi = {
       status: currentStatus(),
       update: { state: "idle" },
       components,
+      conflicts: { scanned: true, busy: false, items: [], message: null },
       autostart,
       version: __APP_VERSION__,
     };

@@ -1,6 +1,7 @@
 mod backend;
 mod commands;
 mod components;
+mod conflicts;
 mod effects;
 mod engine;
 mod installer;
@@ -91,6 +92,7 @@ pub fn run() {
             let updater_state = Arc::new(UpdaterState::default());
             app.manage(updater_state.clone());
             app.manage(Arc::new(components::Components::default()));
+            app.manage(Arc::new(conflicts::Conflicts::default()));
 
             match mode {
                 LaunchMode::Setup => {
@@ -149,6 +151,12 @@ pub fn run() {
                     build_tray(app.handle(), core.clone())?;
                     engine::spawn(app.handle().clone(), core);
                     components::spawn_startup(app.handle().clone(), check_updates);
+                    {
+                        let h = app.handle().clone();
+                        std::thread::spawn(move || {
+                            conflicts::rescan(&h);
+                        });
+                    }
                     if check_updates {
                         updater::spawn_startup_check(app.handle().clone(), updater_state);
                     }
@@ -203,6 +211,9 @@ pub fn run() {
             components::install_components,
             components::check_openrgb_update,
             components::install_openrgb_update,
+            conflicts::get_conflicts,
+            conflicts::scan_conflicts,
+            conflicts::resolve_conflict,
         ])
         .build(tauri::generate_context!())
         .expect("error while building UniRGB")

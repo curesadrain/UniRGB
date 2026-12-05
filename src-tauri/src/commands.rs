@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::components::Components;
+use crate::conflicts::Conflicts;
 use crate::installer::LaunchMode;
 use crate::state::{Core, LightingState, Profile, Settings, Snapshot};
 use crate::updater::UpdaterState;
@@ -28,6 +29,7 @@ pub fn get_snapshot(
     core: State<'_, Arc<Core>>,
     updater: State<'_, Arc<UpdaterState>>,
     comps: State<'_, Arc<Components>>,
+    conflicts: State<'_, Arc<Conflicts>>,
 ) -> Snapshot {
     let g = core.lock();
     Snapshot {
@@ -38,6 +40,7 @@ pub fn get_snapshot(
         status: g.status.clone(),
         update: updater.get(),
         components: comps.get(),
+        conflicts: conflicts.get(),
         autostart: autostart_enabled(&app),
         version: app.package_info().version.to_string(),
     }

@@ -399,7 +399,7 @@ Start-Process -FilePath $env:UNIRGB_CUR -ArgumentList '--app'
                     "-ExecutionPolicy",
                     "Bypass",
                     "-EncodedCommand",
-                    &crate::installer::encode_ps_utf16le(ps_swap),
+                    &crate::installer::encode_ps_utf16le(&crate::installer::wrap_ps(ps_swap)),
                 ])
                 .env("UNIRGB_NEW", &new_exe)
                 .env("UNIRGB_CUR", &cur_exe)

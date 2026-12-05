@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::components::ComponentsInfo;
+use crate::conflicts::ConflictsState;
 use crate::effects::Effect;
 use crate::model::Device;
 use crate::updater::UpdateStatus;
@@ -104,6 +105,7 @@ pub struct Snapshot {
     pub status: ConnStatus,
     pub update: UpdateStatus,
     pub components: ComponentsInfo,
+    pub conflicts: ConflictsState,
     pub autostart: bool,
     pub version: String,
 }

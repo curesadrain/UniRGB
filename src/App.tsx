@@ -37,17 +37,20 @@ function Shell() {
   const [tab, setTab] = useState<Tab>("devices");
   const [dismissedVer, setDismissedVer] = useState<string | null>(null);
   const [dismissedPawn, setDismissedPawn] = useState(false);
+  const [dismissedConflicts, setDismissedConflicts] = useState(false);
   const {
     lighting,
     status,
     update,
     version,
     components,
+    conflicts,
     updateLighting,
     installUpdate,
     installComponents,
     toastMessage,
   } = useStore();
+  const activeConflicts = conflicts.items.filter((c) => c.active);
   const st = statusInfo(status);
 
   const showUpdateBanner =
@@ -116,6 +119,34 @@ function Shell() {
       </aside>
 
       <main className="main">
+        {activeConflicts.length > 0 && !dismissedConflicts && (
+          <div className="banner" style={{ marginBottom: 24, maxWidth: 1200 }}>
+            <div className="row">
+              <span className="mark" />
+              <div>
+                <strong>Подсветку перехватывают: {activeConflicts.map((c) => c.name).join(", ")}</strong>
+                <div className="dim">Пока они запущены, цвета UniRGB могут сбрасываться или мерцать.</div>
+              </div>
+            </div>
+            <div className="row">
+              <button type="button" className="btn small" onClick={() => setDismissedConflicts(true)}>
+                Позже
+              </button>
+              <button
+                id="btn-banner-conflicts"
+                type="button"
+                className="btn small primary"
+                onClick={() => {
+                  setTab("settings");
+                  window.setTimeout(() => document.getElementById("conflicts")?.scrollIntoView({ behavior: "smooth" }), 50);
+                }}
+              >
+                Разобраться
+              </button>
+            </div>
+          </div>
+        )}
+
         {components.supported && components.mode === "user" && !dismissedPawn && (
           <div className="banner" style={{ marginBottom: 24, maxWidth: 1200 }}>
             <div className="row">

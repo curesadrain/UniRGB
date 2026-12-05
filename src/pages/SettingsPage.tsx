@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Segmented, Switch } from "../components/Controls";
-import type { ComponentsInfo } from "../lib/api";
+import type { ComponentsInfo, Conflict, ConflictAction, ConflictsState } from "../lib/api";
 import { useStore } from "../lib/store";
 
 export function SettingsPage() {
@@ -16,6 +16,9 @@ export function SettingsPage() {
     checkForUpdates,
     installUpdate,
     components,
+    conflicts,
+    scanConflicts,
+    resolveConflict,
     installComponents,
     checkOpenRgbUpdate,
     installOpenRgbUpdate,
@@ -143,6 +146,8 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
+
+      <ConflictsSection state={conflicts} onScan={scanConflicts} onResolve={resolveConflict} />
 
       {components.supported && <ComponentsSection
         c={components}
@@ -421,6 +426,124 @@ function ComponentsSection({
           Потребуется одно подтверждение администратора (UAC). PawnIO — официальный подписанный драйвер с pawnio.eu.
         </div>
       )}
+    </section>
+  );
+}
+
+function ConflictRow({
+  c,
+  busy,
+  onResolve,
+}: {
+  c: Conflict;
+  busy: boolean;
+  onResolve: (id: string, a: ConflictAction) => Promise<void>;
+}) {
+  const autostart = c.services.some((s) => s.startMode === "Auto") || c.tasks.some((t) => t.enabled);
+  const facts = [
+    c.running.length ? `процессы: ${c.running.join(", ")}` : null,
+    c.services.length
+      ? `службы: ${c.services.map((s) => `${s.name}${s.running ? " ●" : ""}${s.startMode === "Disabled" ? " (откл.)" : ""}`).join(", ")}`
+      : null,
+    c.tasks.length ? `автозапуск: ${c.tasks.map((t) => `${t.name}${t.enabled ? "" : " (откл.)"}`).join(", ")}` : null,
+  ].filter(Boolean);
+
+  return (
+    <div className="setting" style={{ alignItems: "flex-start", gap: 16 }}>
+      <div className="text" style={{ minWidth: 0 }}>
+        <span>
+          {c.vendor} · {c.name}{" "}
+          <span className={c.active ? "chip red" : "chip"} style={{ marginLeft: 6 }}>
+            {c.active ? "РАБОТАЕТ" : c.disabledByUs ? "ОТКЛЮЧЕНА UNIRGB" : "НЕ ЗАПУЩЕНА"}
+          </span>
+        </span>
+        <small className="mono" style={{ wordBreak: "break-word" }}>
+          {facts.join(" · ") || c.installed.map((i) => i.name).join(", ")}
+        </small>
+        {c.warning && (
+          <small style={{ color: "var(--text-2)" }}>⚠ {c.warning}</small>
+        )}
+      </div>
+      <div className="row" style={{ flexWrap: "wrap", justifyContent: "flex-end", flexShrink: 0 }}>
+        {c.active && (
+          <button type="button" className="btn small" disabled={busy} onClick={() => onResolve(c.id, "stop")}>
+            Остановить
+          </button>
+        )}
+        {(autostart || c.active) && (
+          <button type="button" className="btn small primary" disabled={busy} onClick={() => onResolve(c.id, "disable")}>
+            Отключить
+          </button>
+        )}
+        {c.disabledByUs && (
+          <button type="button" className="btn small" disabled={busy} onClick={() => onResolve(c.id, "restore")}>
+            Вернуть
+          </button>
+        )}
+        {c.installed.some((i) => i.uninstall) && (
+          <button
+            type="button"
+            className="btn small"
+            disabled={busy}
+            style={{ color: "var(--accent)" }}
+            onClick={() => {
+              if (window.confirm(`Запустить деинсталлятор ${c.vendor} ${c.name}?`)) onResolve(c.id, "uninstall");
+            }}
+          >
+            Удалить
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ConflictsSection({
+  state,
+  onScan,
+  onResolve,
+}: {
+  state: ConflictsState;
+  onScan: () => Promise<void>;
+  onResolve: (id: string, a: ConflictAction) => Promise<void>;
+}) {
+  const active = state.items.filter((c) => c.active).length;
+  return (
+    <section className="card section" id="conflicts">
+      <div className="row between">
+        <div>
+          <p className="label">Armoury Crate · L-Connect · GCC · iCUE · Synapse · G HUB …</p>
+          <h2>Конфликтующие программы</h2>
+        </div>
+        <span className={active ? "chip red" : "chip"}>
+          {!state.scanned ? "НЕ ПРОВЕРЕНО" : active ? `МЕШАЮТ: ${active}` : "ЧИСТО"}
+        </span>
+      </div>
+      <div className="dim" style={{ fontSize: 13 }}>
+        Фирменные утилиты держат контроллеры подсветки и перебивают цвета OpenRGB. «Остановить» — до перезагрузки,
+        «Отключить» — остановить и убрать из автозапуска (обратимо кнопкой «Вернуть»), «Удалить» — штатный
+        деинсталлятор программы. Остановка и отключение просят подтверждение администратора.
+      </div>
+
+      {state.items.length > 0 && (
+        <div>
+          {state.items.map((c) => (
+            <ConflictRow key={c.id} c={c} busy={state.busy} onResolve={onResolve} />
+          ))}
+        </div>
+      )}
+
+      {state.message && (
+        <div className="mono" style={{ color: "var(--accent)", fontSize: 12 }}>
+          {state.message}
+        </div>
+      )}
+
+      <div className="row">
+        <button id="btn-scan-conflicts" type="button" className="btn" disabled={state.busy} onClick={onScan}>
+          {state.busy ? "Проверка…" : "Сканировать снова"}
+        </button>
+      </div>
     </section>
   );
 }

@@ -124,6 +124,16 @@ pub fn base64_encode(input: &[u8]) -> String {
     out
 }
 
+/// Wraps a script so PowerShell reports a clean result: no CLIXML progress
+/// records on stderr, an explicit `exit 0` on success (otherwise the `$?` of
+/// the last cmdlet — e.g. a harmless failed `Remove-ItemProperty` — leaks out
+/// as exit code 1, which broke v0.4.0's installer), UTF-8 error text on failure.
+pub fn wrap_ps(script: &str) -> String {
+    format!(
+        "$ProgressPreference = 'SilentlyContinue'\n[Console]::OutputEncoding = [Text.Encoding]::UTF8\ntry {{\n{script}\n}} catch {{\n  [Console]::Error.WriteLine($_.Exception.Message)\n  exit 1\n}}\nexit 0\n"
+    )
+}
+
 #[cfg(any(target_os = "windows", test))]
 pub fn encode_ps_utf16le(script: &str) -> String {
     let bytes: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
@@ -252,7 +262,7 @@ if ($env:UNIRGB_AUTOSTART -eq '1') {
                 "-ExecutionPolicy",
                 "Bypass",
                 "-EncodedCommand",
-                &encode_ps_utf16le(ps_script),
+                &encode_ps_utf16le(&wrap_ps(ps_script)),
             ])
             .env("UNIRGB_DIR", &target_dir)
             .env("UNIRGB_EXE", &target_exe)
@@ -267,7 +277,12 @@ if ($env:UNIRGB_AUTOSTART -eq '1') {
 
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);
-            return Err(format!("Ошибка регистрации ярлыков/реестра: {}", err.trim()));
+            let err = err.trim();
+            return Err(if err.is_empty() {
+                format!("Ошибка регистрации ярлыков/реестра (код {:?})", out.status.code())
+            } else {
+                format!("Ошибка регистрации ярлыков/реестра: {err}")
+            });
         }
     }
 
@@ -376,7 +391,7 @@ Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 
                 "-ExecutionPolicy",
                 "Bypass",
                 "-EncodedCommand",
-                &encode_ps_utf16le(ps_cleanup),
+                &encode_ps_utf16le(&wrap_ps(ps_cleanup)),
             ])
             .creation_flags(CREATE_NO_WINDOW)
             .status();
@@ -401,7 +416,7 @@ if ((Split-Path -Leaf $env:UNIRGB_DIR) -ieq 'UniRGB') {
                         "-ExecutionPolicy",
                         "Bypass",
                         "-EncodedCommand",
-                        &encode_ps_utf16le(ps_self_del),
+                        &encode_ps_utf16le(&wrap_ps(ps_self_del)),
                     ])
                     .env("UNIRGB_EXE", &cur_exe)
                     .env("UNIRGB_DIR", dir)
@@ -469,5 +484,8 @@ mod tests {
         assert_eq!(base64_encode(b"foo"), "Zm9v");
         // "Hi" in UTF-16LE is [0x48, 0x00, 0x69, 0x00] -> "SABpAA=="
         assert_eq!(encode_ps_utf16le("Hi"), "SABpAA==");
+        let w = wrap_ps("Remove-ItemProperty x");
+        assert!(w.contains("$ProgressPreference = 'SilentlyContinue'"));
+        assert!(w.trim_end().ends_with("exit 0"));
     }
 }

@@ -414,10 +414,20 @@ pub fn cli_entry() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
     let install = args.iter().any(|a| a == "--components-install");
     let remove = args.iter().any(|a| a == "--components-remove");
-    if !install && !remove {
+    let conflicts = args.iter().position(|a| a == "--conflicts");
+    if !install && !remove && conflicts.is_none() {
         return None;
     }
     let log = arg_value(&args, "--log");
+    if let Some(i) = conflicts {
+        let action = args.get(i + 1).cloned().unwrap_or_default();
+        let ids = args.iter().position(|a| a == "--ids").and_then(|j| args.get(j + 1)).cloned().unwrap_or_default();
+        let result = crate::conflicts::elevated(&action, &ids);
+        if let (Some(log), Err(e)) = (&log, &result) {
+            let _ = fs::write(log, e);
+        }
+        return Some(if result.is_ok() { 0 } else { 1 });
+    }
     let stage = arg_value(&args, "--stage");
     let pawnio = arg_value(&args, "--pawnio");
     let result = if install {
@@ -555,6 +565,19 @@ fn run_elevated(args: &[String]) -> Result<(), String> {
         } else {
             detail.trim().to_string()
         }),
+    }
+}
+
+/// Runs this exe elevated with `args` (one UAC prompt) and waits.
+pub fn run_elevated_args(args: &[String]) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        run_elevated(args)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = args;
+        Err("Только для Windows".into())
     }
 }
 

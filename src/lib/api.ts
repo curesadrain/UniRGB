@@ -115,6 +115,35 @@ export interface ComponentsInfo {
   message: string | null;
 }
 
+export interface ConflictSvc {
+  name: string;
+  display: string;
+  running: boolean;
+  startMode: string;
+}
+
+export interface Conflict {
+  id: string;
+  name: string;
+  vendor: string;
+  warning: string | null;
+  running: string[];
+  services: ConflictSvc[];
+  tasks: { name: string; path: string; enabled: boolean }[];
+  installed: { name: string; uninstall: string | null }[];
+  disabledByUs: boolean;
+  active: boolean;
+}
+
+export interface ConflictsState {
+  scanned: boolean;
+  busy: boolean;
+  items: Conflict[];
+  message: string | null;
+}
+
+export type ConflictAction = "stop" | "disable" | "restore" | "uninstall";
+
 export interface Snapshot {
   settings: Settings;
   lighting: LightingState;
@@ -123,6 +152,7 @@ export interface Snapshot {
   status: ConnStatus;
   update: UpdateStatus;
   components: ComponentsInfo;
+  conflicts: ConflictsState;
   autostart: boolean;
   version: string;
 }
@@ -194,6 +224,15 @@ export const api = {
   checkOpenRgbUpdate: () =>
     call<OpenRgbUpdate>("check_openrgb_update", undefined, async () => ({ state: "upToDate" }) as OpenRgbUpdate),
   installOpenRgbUpdate: () => call<void>("install_openrgb_update", undefined, async () => {}),
+  scanConflicts: () =>
+    call<ConflictsState>("scan_conflicts", undefined, async () => ({ scanned: true, busy: false, items: [], message: null })),
+  resolveConflict: (id: string, action: ConflictAction) =>
+    call<ConflictsState>("resolve_conflict", { id, action }, async () => ({
+      scanned: true,
+      busy: false,
+      items: [],
+      message: null,
+    })),
   dragWindow: () => (isTauri() ? invoke<void>("drag_window") : Promise.resolve()),
   /** Tells the engine whether anyone is looking at the live preview. */
   setUiVisible: (visible: boolean) =>
