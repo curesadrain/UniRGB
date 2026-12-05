@@ -1,0 +1,437 @@
+import {
+  DEFAULT_EFFECT,
+  type ConnStatus,
+  type Device,
+  type Effect,
+  type Frame,
+  type LightingState,
+  type Profile,
+  type Rgb,
+  type Settings,
+  type Snapshot,
+  type Zone,
+} from "./api";
+import { hsvToRgb } from "./color";
+
+type Listener = (payload: unknown) => void;
+
+const listeners = new Map<string, Set<Listener>>();
+
+function emit(event: string, payload: unknown) {
+  listeners.get(event)?.forEach((cb) => cb(payload));
+}
+
+function linear(name: string, ledsCount: number, start: number): Zone {
+  return {
+    name,
+    kind: ledsCount === 1 ? "single" : "linear",
+    start,
+    ledsCount,
+    matrix: null,
+  };
+}
+
+function keyboardZone(): Zone {
+  const rows = [13, 17, 17, 16, 15, 11];
+  const width = 17;
+  const height = rows.length;
+  const U32_MAX = 0xffffffff;
+  const map = new Array<number>(width * height).fill(U32_MAX);
+  let led = 0;
+  rows.forEach((count, r) => {
+    for (let c = 0; c < count; c++) {
+      const col = count >= width ? c : Math.round((c * (width - 1)) / (count - 1));
+      map[r * width + col] = led++;
+    }
+  });
+  return {
+    name: "Keyboard",
+    kind: "matrix",
+    start: 0,
+    ledsCount: led,
+    matrix: { height, width, map },
+  };
+}
+
+function makeDemoDevices(): Array<Device & { positions: number[] }> {
+  const specs: Array<{ kind: string; name: string; vendor: string; zones: Array<[string, number]> | Zone[] }> = [
+    {
+      kind: "motherboard",
+      name: "ROG STRIX X670E-E",
+      vendor: "ASUS",
+      zones: [
+        ["Aura Mainboard", 6],
+        ["Addressable Header 1", 24],
+      ],
+    },
+    {
+      kind: "gpu",
+      name: "GeForce RTX 4080 SUPER",
+      vendor: "NVIDIA",
+      zones: [
+        ["Logo", 1],
+        ["Light Bar", 18],
+      ],
+    },
+    {
+      kind: "dram",
+      name: "Vengeance RGB DDR5",
+      vendor: "Corsair",
+      zones: [
+        ["DIMM 1", 10],
+        ["DIMM 2", 10],
+      ],
+    },
+    {
+      kind: "cooler",
+      name: "UNI FAN SL-INF 120",
+      vendor: "Lian Li",
+      zones: [
+        ["Fan 1", 16],
+        ["Fan 2", 16],
+        ["Fan 3", 16],
+      ],
+    },
+    {
+      kind: "keyboard",
+      name: "K8 Pro",
+      vendor: "Keychron",
+      zones: [keyboardZone()],
+    },
+    {
+      kind: "mouse",
+      name: "G502 X PLUS",
+      vendor: "Logitech",
+      zones: [
+        ["Logo", 1],
+        ["Strip", 8],
+      ],
+    },
+    {
+      kind: "ledstrip",
+      name: "Desk Strip",
+      vendor: "Generic",
+      zones: [["Strip", 60]],
+    },
+  ];
+
+  return specs.map((s, index) => {
+    let start = 0;
+    const zones: Zone[] = s.zones.map((z) => {
+      if (Array.isArray(z)) {
+        const zone = linear(z[0], z[1], start);
+        start += z[1];
+        return zone;
+      }
+      const zone = { ...z, start };
+      start += z.ledsCount;
+      return zone;
+    });
+    const ledCount = start;
+    const positions = new Array<number>(ledCount).fill(0);
+    for (const z of zones) {
+      const n = z.ledsCount;
+      for (let i = 0; i < n; i++) {
+        positions[z.start + i] = n <= 1 ? 0.5 : i / (n - 1);
+      }
+      if (z.matrix && z.matrix.width > 0) {
+        const { width, height, map } = z.matrix;
+        for (let r = 0; r < height; r++) {
+          for (let c = 0; c < width; c++) {
+            const led = map[r * width + c];
+            if (led !== 0xffffffff && led < n) {
+              positions[z.start + led] = width <= 1 ? 0.5 : c / (width - 1);
+            }
+          }
+        }
+      }
+    }
+    const location = `DEMO:${index}`;
+    return {
+      index,
+      id: `${s.name}|${location}|`,
+      name: s.name,
+      vendor: s.vendor,
+      description: "Демо-устройство",
+      version: "1.0",
+      serial: "",
+      location,
+      kind: s.kind,
+      modes: [{ name: "Direct", value: 0, flags: 32 }],
+      activeMode: 0,
+      zones,
+      ledCount,
+      positions,
+    };
+  });
+}
+
+function scale([r, g, b]: Rgb, k: number): Rgb {
+  const c = Math.max(0, Math.min(1, k));
+  return [Math.round(r * c), Math.round(g * c), Math.round(b * c)];
+}
+
+function lerp(a: Rgb, b: Rgb, k: number): Rgb {
+  const c = Math.max(0, Math.min(1, k));
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * c),
+    Math.round(a[1] + (b[1] - a[1]) * c),
+    Math.round(a[2] + (b[2] - a[2]) * c),
+  ];
+}
+
+function mod1(x: number): number {
+  return ((x % 1) + 1) % 1;
+}
+
+function renderZone(effect: Effect, t: number, positions: number[], offset: number, span: number): Rgb[] {
+  const b = Math.max(0, Math.min(1, effect.brightness));
+  const c0: Rgb = effect.colors[0] ?? [255, 255, 255];
+  const c1: Rgb = effect.colors[1] ?? [215, 25, 33];
+  const s = Math.max(0, Math.min(1, effect.speed));
+  const rate = 0.05 + s * s * 1.5;
+  const dir = effect.reverse ? -1 : 1;
+  const out: Rgb[] = new Array(positions.length);
+
+  switch (effect.kind) {
+    case "off":
+      return out.fill([0, 0, 0]);
+    case "static":
+      return out.fill(scale(c0, b));
+    case "breathing": {
+      let k = 0.5 - 0.5 * Math.cos(Math.PI * 2 * mod1(t * rate));
+      k = k * k * (3 - 2 * k);
+      return out.fill(scale(c0, k * b));
+    }
+    case "spectrum": {
+      const h = mod1(t * rate * 0.25 * dir);
+      return out.fill(hsvToRgb(h, 1, b));
+    }
+    case "wave": {
+      const ph = mod1(t * rate * 0.5);
+      for (let i = 0; i < positions.length; i++) {
+        out[i] = hsvToRgb(mod1(offset + span * positions[i] - ph * dir), 1, b);
+      }
+      return out;
+    }
+    case "comet": {
+      const head = mod1(t * rate * 0.6);
+      const tail = 0.35;
+      for (let i = 0; i < positions.length; i++) {
+        let p = mod1(offset + span * positions[i]);
+        if (effect.reverse) p = 1 - p;
+        const d = mod1(head - p);
+        const k = d < tail ? (1 - d / tail) ** 2 : 0;
+        out[i] = lerp(scale(c1, 0.06 * b), scale(c0, b), k);
+      }
+      return out;
+    }
+    case "gradient": {
+      const flow = mod1(t * s * 0.3);
+      for (let i = 0; i < positions.length; i++) {
+        const x = mod1(offset + span * positions[i] - flow * dir);
+        const k = 1 - Math.abs(2 * x - 1);
+        out[i] = scale(lerp(c0, c1, k), b);
+      }
+      return out;
+    }
+  }
+}
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const demoDevices = makeDemoDevices();
+
+let settings: Settings = loadJson<Settings>("unirgb.settings", {
+  host: "127.0.0.1",
+  port: 6742,
+  autoConnect: true,
+  demo: true,
+  startMinimized: false,
+  minimizeToTray: true,
+  theme: "dark",
+  fps: 30,
+});
+
+let lighting: LightingState = loadJson<LightingState>("unirgb.lighting", {
+  power: true,
+  masterBrightness: 1,
+  sync: true,
+  syncEffect: { ...DEFAULT_EFFECT, kind: "wave" },
+  devices: {},
+});
+
+let profiles: Profile[] = (() => {
+  try {
+    const raw = localStorage.getItem("unirgb.profiles");
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+})();
+
+let autostart = false;
+let loopStarted = false;
+const t0 = performance.now();
+
+function currentStatus(): ConnStatus {
+  return settings.demo
+    ? { state: "demo" }
+    : { state: "error", message: "Браузерный режим: запустите через Tauri для подключения к OpenRGB SDK" };
+}
+
+function activeDevices() {
+  return settings.demo ? demoDevices : [];
+}
+
+function startLoop() {
+  if (loopStarted) return;
+  loopStarted = true;
+  const tick = () => {
+    const devs = activeDevices();
+    if (devs.length > 0) {
+      const t = (performance.now() - t0) / 1000;
+      const total = devs.reduce((n, d) => n + d.ledCount, 0) || 1;
+      let globalStart = 0;
+      const frame: Frame = {};
+      for (const dev of devs) {
+        if (!lighting.power) {
+          frame[dev.id] = "000000".repeat(dev.ledCount);
+          globalStart += dev.ledCount;
+          continue;
+        }
+        const assign = lighting.devices[dev.id];
+        const devTotal = Math.max(1, dev.ledCount);
+        const colors: Rgb[] = new Array(dev.ledCount).fill([0, 0, 0]);
+        for (const z of dev.zones) {
+          const pos = dev.positions.slice(z.start, z.start + z.ledsCount);
+          let eff: Effect;
+          let offset = 0;
+          let span = 1;
+          if (lighting.sync) {
+            eff = lighting.syncEffect;
+            offset = (globalStart + z.start) / total;
+            span = z.ledsCount / total;
+          } else if (assign?.zones[z.name]) {
+            eff = assign.zones[z.name];
+          } else {
+            eff = assign?.effect ?? DEFAULT_EFFECT;
+            offset = z.start / devTotal;
+            span = z.ledsCount / devTotal;
+          }
+          const rendered = renderZone(eff, t, pos, offset, span);
+          for (let i = 0; i < rendered.length; i++) {
+            colors[z.start + i] = scale(rendered[i], lighting.masterBrightness);
+          }
+        }
+        frame[dev.id] = colors
+          .map(([r, g, b]) =>
+            [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")
+          )
+          .join("");
+        globalStart += dev.ledCount;
+      }
+      emit("frame", frame);
+    }
+    window.setTimeout(tick, Math.round(1000 / Math.max(10, Math.min(60, settings.fps))));
+  };
+  tick();
+}
+
+export const webApi = {
+  async snapshot(): Promise<Snapshot> {
+    startLoop();
+    return {
+      settings,
+      lighting,
+      profiles,
+      devices: activeDevices(),
+      status: currentStatus(),
+      autostart,
+      version: "0.1.0",
+    };
+  },
+  async setLighting(next: LightingState): Promise<void> {
+    lighting = next;
+    try {
+      localStorage.setItem("unirgb.lighting", JSON.stringify(lighting));
+    } catch {
+      /* ignore */
+    }
+  },
+  async updateSettings(next: Settings): Promise<Settings> {
+    const demoChanged = settings.demo !== next.demo;
+    settings = next;
+    try {
+      localStorage.setItem("unirgb.settings", JSON.stringify(settings));
+    } catch {
+      /* ignore */
+    }
+    emit("settings", settings);
+    if (demoChanged) {
+      emit("devices", activeDevices());
+      emit("status", currentStatus());
+    }
+    return settings;
+  },
+  async reconnect(): Promise<void> {
+    emit("status", currentStatus());
+    emit("devices", activeDevices());
+  },
+  async saveProfile(name: string): Promise<Profile[]> {
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error("Имя профиля не может быть пустым");
+    const entry: Profile = {
+      name: trimmed,
+      lighting: JSON.parse(JSON.stringify(lighting)),
+      updatedAt: Math.floor(Date.now() / 1000),
+    };
+    const idx = profiles.findIndex((p) => p.name === trimmed);
+    if (idx >= 0) profiles[idx] = entry;
+    else profiles = [...profiles, entry];
+    try {
+      localStorage.setItem("unirgb.profiles", JSON.stringify(profiles));
+    } catch {
+      /* ignore */
+    }
+    return profiles;
+  },
+  async applyProfile(name: string): Promise<LightingState> {
+    const found = profiles.find((p) => p.name === name);
+    if (!found) throw new Error(`Профиль «${name}» не найден`);
+    lighting = JSON.parse(JSON.stringify(found.lighting));
+    return lighting;
+  },
+  async deleteProfile(name: string): Promise<Profile[]> {
+    profiles = profiles.filter((p) => p.name !== name);
+    try {
+      localStorage.setItem("unirgb.profiles", JSON.stringify(profiles));
+    } catch {
+      /* ignore */
+    }
+    return profiles;
+  },
+  async setAutostart(enabled: boolean): Promise<boolean> {
+    autostart = enabled;
+    return autostart;
+  },
+  on<T>(event: string, cb: (payload: T) => void): Promise<() => void> {
+    let set = listeners.get(event);
+    if (!set) {
+      set = new Set();
+      listeners.set(event, set);
+    }
+    const fn: Listener = (p) => cb(p as T);
+    set.add(fn);
+    return Promise.resolve(() => {
+      set?.delete(fn);
+    });
+  },
+};

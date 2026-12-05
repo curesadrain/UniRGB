@@ -1,0 +1,122 @@
+import { useState } from "react";
+import { Slider, Switch } from "./components/Controls";
+import { Wordmark } from "./components/Icons";
+import type { ConnStatus } from "./lib/api";
+import { StoreProvider, useStore } from "./lib/store";
+import { DevicesPage } from "./pages/DevicesPage";
+import { ProfilesPage } from "./pages/ProfilesPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { SyncPage } from "./pages/SyncPage";
+
+type Tab = "devices" | "sync" | "profiles" | "settings";
+
+const NAV: Array<{ id: Tab; num: string; title: string }> = [
+  { id: "devices", num: "01", title: "Устройства" },
+  { id: "sync", num: "02", title: "Синхронизация" },
+  { id: "profiles", num: "03", title: "Профили" },
+  { id: "settings", num: "04", title: "Настройки" },
+];
+
+function statusInfo(status: ConnStatus): { title: string; sub: string } {
+  switch (status.state) {
+    case "connected":
+      return { title: "OpenRGB подключён", sub: `${status.address} · v${status.protocol}` };
+    case "connecting":
+      return { title: "Подключение…", sub: "Поиск OpenRGB SDK" };
+    case "demo":
+      return { title: "Демо-стенд", sub: "7 виртуальных устр." };
+    case "error":
+      return { title: "Нет связи с SDK", sub: status.message };
+    case "disconnected":
+      return { title: "Отключено", sub: "SDK остановлен" };
+  }
+}
+
+function Shell() {
+  const [tab, setTab] = useState<Tab>("devices");
+  const { lighting, status, updateLighting, toastMessage } = useStore();
+  const st = statusInfo(status);
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">
+          <Wordmark />
+          <span className="label">Lighting OS</span>
+        </div>
+
+        <nav className="nav" aria-label="Разделы">
+          {NAV.map((item) => (
+            <button
+              key={item.id}
+              id={`nav-${item.id}`}
+              type="button"
+              aria-current={tab === item.id ? "page" : undefined}
+              onClick={() => setTab(item.id)}
+            >
+              <span className="num">{item.num}</span>
+              <span>{item.title}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-foot">
+          <div className="power">
+            <div className="row between">
+              <span className="label">Питание LED</span>
+              <Switch
+                id="master-power"
+                label="Питание подсветки"
+                checked={lighting.power}
+                onChange={(power) => updateLighting((l) => ({ ...l, power }))}
+              />
+            </div>
+
+            <Slider
+              id="master-brightness"
+              label="Общая яркость"
+              value={lighting.masterBrightness}
+              onChange={(masterBrightness) => updateLighting((l) => ({ ...l, masterBrightness }))}
+            />
+          </div>
+
+          <div
+            className="status"
+            data-state={status.state}
+            title={st.sub}
+            role="status"
+            onClick={() => setTab("settings")}
+            style={{ cursor: "pointer" }}
+          >
+            <span className="led" />
+            <div className="meta">
+              <span style={{ fontSize: 13, fontWeight: 500 }}>{st.title}</span>
+              <span>{st.sub}</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main">
+        {tab === "devices" && <DevicesPage onGoSync={() => setTab("sync")} />}
+        {tab === "sync" && <SyncPage />}
+        {tab === "profiles" && <ProfilesPage />}
+        {tab === "settings" && <SettingsPage />}
+      </main>
+
+      {toastMessage && (
+        <div className="toast" role="status">
+          {toastMessage.text}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <StoreProvider>
+      <Shell />
+    </StoreProvider>
+  );
+}
