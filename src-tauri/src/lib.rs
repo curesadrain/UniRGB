@@ -4,6 +4,7 @@ mod components;
 mod conflicts;
 mod effects;
 mod engine;
+mod fans;
 mod installer;
 mod model;
 mod openrgb;
@@ -214,6 +215,10 @@ pub fn run() {
             conflicts::get_conflicts,
             conflicts::scan_conflicts,
             conflicts::resolve_conflict,
+            fans::fans_state,
+            fans::fans_set_config,
+            fans::fans_reset_all,
+            fans::fans_rescan,
         ])
         .build(tauri::generate_context!())
         .expect("error while building UniRGB")

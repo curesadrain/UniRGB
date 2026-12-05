@@ -38,6 +38,8 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub const BUNDLED_OPENRGB: &str = env!("UNIRGB_OPENRGB_VERSION");
 pub const BUNDLED_PAWNIO: &str = env!("UNIRGB_PAWNIO_VERSION");
 pub const SERVICE_NAME: &str = "UniRGB-OpenRGB";
+pub const FANS_SERVICE: &str = "UniRGB-Fans";
+const FANS_VERSION_FILE: &str = "unirgb-fans-version.txt";
 const VERSION_FILE: &str = "unirgb-openrgb-version.txt";
 const CODEBERG_LATEST: &str = "https://codeberg.org/api/v1/repos/OpenRGB/OpenRGB/releases/latest";
 /// Exit code used when the user declines the UAC prompt.
@@ -45,6 +47,8 @@ const EXIT_UAC_CANCELLED: i32 = 1223;
 
 #[cfg(bundled_openrgb)]
 static OPENRGB_ZIP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/openrgb-win64.zip"));
+#[cfg(bundled_fans)]
+static FANS_ZIP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/fans.zip"));
 #[cfg(bundled_openrgb)]
 static PAWNIO_SETUP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/PawnIO_setup.exe"));
 
@@ -104,6 +108,12 @@ pub struct ComponentsInfo {
     pub bundled_pawnio: String,
     pub pawnio_installed: bool,
     pub service_installed: bool,
+    /// The fan-control service is part of this build.
+    pub fans_supported: bool,
+    pub fans_installed: bool,
+    pub fans_running: bool,
+    /// Installed fan service is older than the one inside this UniRGB.
+    pub fans_outdated: bool,
     pub busy: bool,
     pub update: OpenRgbUpdate,
     pub message: Option<String>,
@@ -125,6 +135,10 @@ impl Default for Components {
                 bundled_pawnio: BUNDLED_PAWNIO.into(),
                 pawnio_installed: false,
                 service_installed: false,
+                fans_supported: cfg!(bundled_fans),
+                fans_installed: false,
+                fans_running: false,
+                fans_outdated: false,
                 busy: false,
                 update: OpenRgbUpdate::Idle,
                 message: None,
@@ -219,6 +233,15 @@ fn env_dir(var: &str, fallback: &str) -> PathBuf {
 /// Admin-only location used by the service.
 pub fn service_dir() -> PathBuf {
     env_dir("ProgramFiles", "C:\\Program Files").join("UniRGB").join("OpenRGB")
+}
+
+/// Admin-only location of the fan service.
+pub fn fans_dir() -> PathBuf {
+    env_dir("ProgramFiles", "C:\\Program Files").join("UniRGB").join("Fans")
+}
+
+fn fans_version() -> Option<String> {
+    fs::read_to_string(fans_dir().join(FANS_VERSION_FILE)).ok().map(|s| s.trim().to_string())
 }
 
 /// Per-user copy for the unelevated fallback.
@@ -383,6 +406,33 @@ pub fn extract_openrgb(zip_bytes: &[u8], dest: &Path, version: &str) -> Result<(
     fs::write(dest.join(VERSION_FILE), version).map_err(|e| e.to_string())
 }
 
+/// Extracts a zip as-is into `dest` (used for the fan service payload).
+#[allow(dead_code)]
+fn extract_flat_zip(zip_bytes: &[u8], dest: &Path) -> Result<(), String> {
+    remove_dir_retry(dest)?;
+    fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes)).map_err(|e| format!("Повреждённый архив: {e}"))?;
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
+        let rel = match file.enclosed_name() {
+            Some(p) => p.to_path_buf(),
+            None => continue,
+        };
+        let out = dest.join(rel);
+        if file.is_dir() {
+            fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(parent) = out.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut data = Vec::with_capacity(file.size() as usize);
+        file.read_to_end(&mut data).map_err(|e| e.to_string())?;
+        fs::write(&out, data).map_err(|e| format!("{}: {e}", out.display()))?;
+    }
+    Ok(())
+}
+
 /// Carries over files a fresh upstream zip lacks (MSVC runtime, notices).
 fn carry_over_runtime(from: &Path, to: &Path) {
     let Ok(entries) = fs::read_dir(from) else { return };
@@ -430,8 +480,10 @@ pub fn cli_entry() -> Option<i32> {
     }
     let stage = arg_value(&args, "--stage");
     let pawnio = arg_value(&args, "--pawnio");
+    let fans = arg_value(&args, "--fans");
     let result = if install {
         elevated_install(stage.as_deref(), pawnio.as_deref())
+            .and_then(|_| if let Some(f) = fans.as_deref() { elevated_install_fans(f) } else { Ok(()) })
     } else {
         elevated_remove()
     };
@@ -508,8 +560,48 @@ fn elevated_install(stage: Option<&Path>, pawnio: Option<&Path>) -> Result<(), S
     Ok(())
 }
 
+/// Installs/updates the fan service from a staged folder. Stopping the old
+/// service first makes it hand every fan back to BIOS/firmware.
+#[cfg(windows)]
+fn elevated_install_fans(stage: &Path) -> Result<(), String> {
+    if service_state(FANS_SERVICE) == Some(true) {
+        let _ = sc(&["stop", FANS_SERVICE]);
+        let until = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < until && service_state(FANS_SERVICE) == Some(true) {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    }
+    let dir = fans_dir();
+    remove_dir_retry(&dir)?;
+    copy_dir(stage, &dir)?;
+    let exe = dir.join("UniRGB.Fans.exe");
+    if service_state(FANS_SERVICE).is_none() {
+        let bin = format!("\"{}\" --service", exe.display());
+        sc(&["create", FANS_SERVICE, "binPath=", &bin, "start=", "auto", "DisplayName=", "UniRGB Fan Control"])?;
+        let _ = sc(&["description", FANS_SERVICE, "Fan curves for UniRGB (LibreHardwareMonitor + USB controllers). Stopping it returns fans to BIOS/firmware control."]);
+        let _ = sc(&["failure", FANS_SERVICE, "reset=", "86400", "actions=", "restart/3000/restart/5000/restart/30000"]);
+    }
+    sc(&["start", FANS_SERVICE])?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn elevated_install_fans(_stage: &Path) -> Result<(), String> {
+    Err("Только для Windows".into())
+}
+
 #[cfg(windows)]
 fn elevated_remove() -> Result<(), String> {
+    if service_state(FANS_SERVICE).is_some() {
+        // Stopping restores BIOS/firmware fan control before the files go.
+        let _ = sc(&["stop", FANS_SERVICE]);
+        let until = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < until && service_state(FANS_SERVICE) == Some(true) {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        let _ = sc(&["delete", FANS_SERVICE]);
+    }
+    let _ = remove_dir_retry(&fans_dir());
     stop_service();
     if service_state(SERVICE_NAME).is_some() {
         sc(&["delete", SERVICE_NAME])?;
@@ -619,9 +711,15 @@ fn installed_version(mode: HostMode) -> Option<String> {
 fn refresh(app: &AppHandle, comps: &Components) {
     let service = service_state(SERVICE_NAME).is_some();
     let pawnio = pawnio_installed();
+    let fans = service_state(FANS_SERVICE);
+    let fans_outdated = fans.is_some()
+        && fans_version().map_or(true, |v| version_newer(env!("CARGO_PKG_VERSION"), &v));
     comps.modify(app, |i| {
         i.service_installed = service;
         i.pawnio_installed = pawnio;
+        i.fans_installed = fans.is_some();
+        i.fans_running = fans == Some(true);
+        i.fans_outdated = fans_outdated;
         i.openrgb_version = installed_version(i.mode);
     });
 }
@@ -716,6 +814,18 @@ fn install_full_blocking(app: &AppHandle, comps: &Components) -> Result<(), Stri
         args.push("--stage".into());
         args.push(stage.openrgb().to_string_lossy().into_owned());
     }
+    #[cfg(bundled_fans)]
+    {
+        let need_fans = service_state(FANS_SERVICE).is_none()
+            || fans_version().map_or(true, |v| version_newer(env!("CARGO_PKG_VERSION"), &v));
+        if need_fans {
+            let dir = stage.root.join("fans");
+            extract_flat_zip(FANS_ZIP, &dir)?;
+            fs::write(dir.join(FANS_VERSION_FILE), env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;
+            args.push("--fans".into());
+            args.push(dir.to_string_lossy().into_owned());
+        }
+    }
     if !pawnio_installed() {
         let setup = stage.root.join("PawnIO_setup.exe");
         fs::write(&setup, PAWNIO_SETUP).map_err(|e| e.to_string())?;
@@ -767,7 +877,7 @@ pub fn remove_all() -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        if service_state(SERVICE_NAME).is_some() || service_dir().exists() {
+        if service_state(SERVICE_NAME).is_some() || service_dir().exists() || service_state(FANS_SERVICE).is_some() {
             return run_elevated(&["--components-remove".to_string()]);
         }
     }

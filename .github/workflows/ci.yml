@@ -44,6 +44,16 @@ jobs:
         shell: pwsh
         run: ./scripts/fetch-vendor.ps1
 
+      - uses: actions/setup-dotnet@v4
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build & test the fan service
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/build-fans.ps1
+
       - name: Install frontend dependencies
         run: npm ci
 

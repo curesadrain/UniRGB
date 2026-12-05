@@ -66,7 +66,7 @@ export function SettingsPage() {
     <div className="page">
       <header className="page-head">
         <div className="titles">
-          <p className="label">04 / Система и SDK · v{version}</p>
+          <p className="label">05 / Система и SDK · v{version}</p>
           <h1>Настройки</h1>
         </div>
       </header>
@@ -341,7 +341,9 @@ function ComponentsSection({
   onUpdate: () => Promise<void>;
 }) {
   const u = c.update;
-  const needsFull = c.mode !== "external" && (!c.pawnioInstalled || !c.serviceInstalled);
+  const needsFull =
+    (c.mode !== "external" && (!c.pawnioInstalled || !c.serviceInstalled)) ||
+    (c.fansSupported && (!c.fansInstalled || c.fansOutdated));
   const updating = u.state === "checking" || u.state === "downloading" || u.state === "installing";
 
   return (
@@ -375,6 +377,17 @@ function ComponentsSection({
           </div>
           <span className={c.pawnioInstalled ? "chip" : "chip red"}>{c.pawnioInstalled ? "УСТАНОВЛЕН" : "НЕТ"}</span>
         </div>
+        {c.fansSupported && (
+          <div className="setting">
+            <div className="text">
+              <span>Служба UniRGB Fan Control</span>
+              <small>Кривые вентиляторов (LibreHardwareMonitor + USB-контроллеры), работает при закрытом окне</small>
+            </div>
+            <span className={c.fansRunning && !c.fansOutdated ? "chip" : "chip red"}>
+              {!c.fansInstalled ? "НЕТ" : c.fansOutdated ? "УСТАРЕЛА" : c.fansRunning ? "АКТИВНА" : "ОСТАНОВЛЕНА"}
+            </span>
+          </div>
+        )}
         <div className="setting">
           <div className="text">
             <span>Служба UniRGB-OpenRGB</span>
@@ -409,7 +422,11 @@ function ComponentsSection({
       <div className="row" style={{ flexWrap: "wrap" }}>
         {needsFull && (
           <button id="btn-install-components" type="button" className="btn primary" disabled={c.busy} onClick={onInstall}>
-            {c.busy ? "Установка…" : "Включить полный доступ (PawnIO) →"}
+            {c.busy
+              ? "Установка…"
+              : c.pawnioInstalled && c.serviceInstalled
+                ? "Установить / обновить службы →"
+                : "Включить полный доступ (PawnIO) →"}
           </button>
         )}
         <button type="button" className="btn" disabled={c.busy || updating} onClick={onCheck}>

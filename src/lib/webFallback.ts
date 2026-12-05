@@ -1,4 +1,6 @@
 import type {
+  FansConfig,
+  FansState,
   ComponentsInfo,
   ConnStatus,
   Device,
@@ -296,6 +298,10 @@ const components: ComponentsInfo = {
   bundledPawnio: "2.2.0",
   pawnioInstalled: false,
   serviceInstalled: false,
+  fansSupported: false,
+  fansInstalled: false,
+  fansRunning: false,
+  fansOutdated: false,
   busy: false,
   update: { state: "idle" },
   message: null,
@@ -365,7 +371,74 @@ function startLoop() {
   tick();
 }
 
+// Demo fan rig for the browser preview (no hardware access).
+let fansConfig: FansConfig = { version: 1, curves: [], assignments: {}, names: {} };
+function fansDemo(): FansState {
+  const t = (performance.now() - t0) / 1000;
+  const cpu = 48 + Math.sin(t / 7) * 12;
+  const controls = [
+    ["lhm/lpc/nct6799d/0/control/0", "CPU Fan", "ASUS ProArt X670E-CREATOR WIFI", "fan"],
+    ["lhm/lpc/nct6799d/0/control/1", "Chassis Fan 1", "ASUS ProArt X670E-CREATOR WIFI", "fan"],
+    ["lhm/gpu-nvidia/0/control/1", "GPU Fan", "NVIDIA GeForce RTX 4090", "fan"],
+    ["lianli-ga2/0/fan", "Вентиляторы радиатора", "Lian Li GALAHAD II Trinity", "fan"],
+    ["lianli-ga2/0/pump", "Помпа", "Lian Li GALAHAD II Trinity", "pump"],
+  ].map(([id, name, device, kind]) => {
+    const a = fansConfig.assignments[id];
+    const curve = a?.mode === "curve" ? fansConfig.curves.find((c) => c.id === a.curve) : undefined;
+    let duty: number | null = null;
+    if (a?.mode === "fixed") duty = a.percent;
+    if (curve) {
+      const pts = [...curve.points].sort((x, y) => x.t - y.t);
+      duty = pts[pts.length - 1]?.p ?? 100;
+      for (let i = 1; i < pts.length; i++) {
+        if (cpu <= pts[i].t) {
+          const k = (cpu - pts[i - 1].t) / Math.max(1, pts[i].t - pts[i - 1].t);
+          duty = Math.max(pts[0].p, pts[i - 1].p + (pts[i].p - pts[i - 1].p) * Math.max(0, k));
+          break;
+        }
+      }
+    }
+    const floor = kind === "pump" ? 50 : 0;
+    if (duty != null) duty = Math.max(floor, duty);
+    return {
+      id,
+      name,
+      device,
+      kind: kind as "fan" | "pump",
+      floor,
+      rpm: Math.round((duty ?? 45) * (kind === "pump" ? 32 : 18)),
+      duty: duty == null ? null : Math.round(duty),
+      managed: duty != null,
+      resetDescription: kind === "pump" ? "фиксированно 100%" : "управление BIOS / видеокарты",
+    };
+  });
+  return {
+    version: "0.6.0",
+    controls,
+    temps: [
+      { id: "lhm/amdcpu/0/temperature/2", name: "Core (Tctl/Tdie)", device: "AMD Ryzen 9 7950X3D", value: cpu },
+      { id: "lhm/gpu-nvidia/0/temperature/0", name: "GPU Core", device: "NVIDIA GeForce RTX 4090", value: 41 + Math.sin(t / 11) * 6 },
+      { id: "lhm/lpc/nct6799d/0/temperature/1", name: "Motherboard", device: "ASUS ProArt X670E-CREATOR WIFI", value: 34 },
+    ],
+    rpms: [],
+    curves: {},
+    config: fansConfig,
+    errors: [],
+  };
+}
+
 export const webApi = {
+  async fansState(): Promise<FansState> {
+    return fansDemo();
+  },
+  async fansSetConfig(config: FansConfig): Promise<FansState> {
+    fansConfig = JSON.parse(JSON.stringify(config));
+    return fansDemo();
+  },
+  async fansResetAll(): Promise<FansState> {
+    fansConfig = { ...fansConfig, assignments: {} };
+    return fansDemo();
+  },
   async snapshot(): Promise<Snapshot> {
     startLoop();
     return {

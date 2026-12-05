@@ -4,18 +4,20 @@ import { Wordmark } from "./components/Icons";
 import { api, type ConnStatus, type LaunchMode } from "./lib/api";
 import { StoreProvider, useStore } from "./lib/store";
 import { DevicesPage } from "./pages/DevicesPage";
+import { FansPage } from "./pages/FansPage";
 import { ProfilesPage } from "./pages/ProfilesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupWizard } from "./pages/SetupWizard";
 import { SyncPage } from "./pages/SyncPage";
 
-type Tab = "devices" | "sync" | "profiles" | "settings";
+type Tab = "devices" | "sync" | "profiles" | "fans" | "settings";
 
 const NAV: Array<{ id: Tab; num: string; title: string }> = [
   { id: "devices", num: "01", title: "Устройства" },
   { id: "sync", num: "02", title: "Синхронизация" },
   { id: "profiles", num: "03", title: "Профили" },
-  { id: "settings", num: "04", title: "Настройки" },
+  { id: "fans", num: "04", title: "Вентиляторы" },
+  { id: "settings", num: "05", title: "Настройки" },
 ];
 
 function statusInfo(status: ConnStatus): { title: string; sub: string } {
@@ -254,6 +256,7 @@ function Shell() {
         {tab === "devices" && <DevicesPage onGoSync={() => setTab("sync")} />}
         {tab === "sync" && <SyncPage />}
         {tab === "profiles" && <ProfilesPage />}
+        {tab === "fans" && <FansPage />}
         {tab === "settings" && <SettingsPage />}
       </main>
 

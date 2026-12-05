@@ -8,6 +8,8 @@ dist-ssr/
 src-tauri/target/
 src-tauri/gen/schemas/
 src-tauri/vendor/
+fans/**/bin/
+fans/**/obj/
 
 # OS & editor files
 .DS_Store

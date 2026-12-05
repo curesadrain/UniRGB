@@ -134,7 +134,7 @@ function InstallWizard() {
 
       if (comps?.supported) {
         setProgress(90);
-        setStepLabel("04 // OPENRGB + ДРАЙВЕР PAWNIO · ПОДТВЕРДИТЕ UAC");
+        setStepLabel(comps.fansSupported ? "04 // OPENRGB + PAWNIO + ВЕНТИЛЯТОРЫ · ПОДТВЕРДИТЕ UAC" : "04 // OPENRGB + ДРАЙВЕР PAWNIO · ПОДТВЕРДИТЕ UAC");
         try {
           await api.installComponents();
         } catch (e) {
@@ -246,8 +246,9 @@ function InstallWizard() {
 
             {comps?.supported && (
               <div className="dim" style={{ fontSize: 12 }}>
-                Вместе с UniRGB установятся OpenRGB {comps.bundledOpenrgb} (служба) и драйвер PawnIO для подсветки
-                RAM и материнской платы — Windows один раз попросит подтверждение администратора.
+                Вместе с UniRGB установятся OpenRGB {comps.bundledOpenrgb} (служба), драйвер PawnIO для подсветки RAM и
+                материнской платы{comps.fansSupported ? " и служба управления вентиляторами (по умолчанию ничего не меняет)" : ""}{" "}
+                — Windows один раз попросит подтверждение администратора.
               </div>
             )}
 

@@ -8,7 +8,9 @@ fn main() {
     println!("cargo:rerun-if-changed=vendor.json");
     println!("cargo:rerun-if-changed=vendor/openrgb-win64.zip");
     println!("cargo:rerun-if-changed=vendor/PawnIO_setup.exe");
+    println!("cargo:rerun-if-changed=vendor/fans.zip");
     println!("cargo:rustc-check-cfg=cfg(bundled_openrgb)");
+    println!("cargo:rustc-check-cfg=cfg(bundled_fans)");
 
     let manifest: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string("vendor.json").expect("vendor.json")).expect("vendor.json is valid JSON");
@@ -22,6 +24,12 @@ fn main() {
         println!("cargo:rustc-cfg=bundled_openrgb");
     } else if windows {
         println!("cargo:warning=vendor/ payload missing: building WITHOUT bundled OpenRGB (run scripts/fetch-vendor.ps1)");
+    }
+    // The fan service (fans/UniRGB.Fans) needs PawnIO, so it ships only together with it.
+    if windows && payload && Path::new("vendor/fans.zip").exists() {
+        println!("cargo:rustc-cfg=bundled_fans");
+    } else if windows {
+        println!("cargo:warning=vendor/fans.zip missing: building WITHOUT the fan service (run scripts/build-fans.ps1)");
     }
 
     tauri_build::build()

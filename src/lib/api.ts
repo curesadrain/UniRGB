@@ -110,6 +110,10 @@ export interface ComponentsInfo {
   bundledPawnio: string;
   pawnioInstalled: boolean;
   serviceInstalled: boolean;
+  fansSupported: boolean;
+  fansInstalled: boolean;
+  fansRunning: boolean;
+  fansOutdated: boolean;
   busy: boolean;
   update: OpenRgbUpdate;
   message: string | null;
@@ -140,6 +144,55 @@ export interface ConflictsState {
   busy: boolean;
   items: Conflict[];
   message: string | null;
+}
+
+export interface FanPoint {
+  t: number;
+  p: number;
+}
+
+export interface FanCurve {
+  id: string;
+  name: string;
+  sensors: string[];
+  points: FanPoint[];
+  hysteresis: number;
+}
+
+export interface FanAssignment {
+  mode: "default" | "fixed" | "curve";
+  percent: number;
+  curve: string;
+  minPercent: number;
+}
+
+export interface FansConfig {
+  version: number;
+  curves: FanCurve[];
+  assignments: Record<string, FanAssignment>;
+  names: Record<string, string>;
+}
+
+export interface FanControlInfo {
+  id: string;
+  name: string;
+  device: string;
+  kind: "fan" | "pump";
+  floor: number;
+  rpm: number | null;
+  duty: number | null;
+  managed: boolean;
+  resetDescription: string;
+}
+
+export interface FansState {
+  version: string;
+  controls: FanControlInfo[];
+  temps: { id: string; name: string; device: string; value: number | null }[];
+  rpms: { id: string; name: string; device: string; rpm: number | null }[];
+  curves: Record<string, number>;
+  config: FansConfig;
+  errors: string[];
 }
 
 export type ConflictAction = "stop" | "disable" | "restore" | "uninstall";
@@ -233,6 +286,11 @@ export const api = {
       items: [],
       message: null,
     })),
+  fansState: () => call<FansState>("fans_state", undefined, (w) => w.fansState()),
+  fansSetConfig: (config: FansConfig) =>
+    call<FansState>("fans_set_config", { config }, (w) => w.fansSetConfig(config)),
+  fansResetAll: () => call<FansState>("fans_reset_all", undefined, (w) => w.fansResetAll()),
+  fansRescan: () => call<FansState>("fans_rescan", undefined, (w) => w.fansState()),
   dragWindow: () => (isTauri() ? invoke<void>("drag_window") : Promise.resolve()),
   /** Tells the engine whether anyone is looking at the live preview. */
   setUiVisible: (visible: boolean) =>
