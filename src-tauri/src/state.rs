@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -120,6 +121,9 @@ pub struct Inner {
 pub struct Core {
     pub inner: Mutex<Inner>,
     pub dir: PathBuf,
+    /// Whether the window is on screen. While hidden (tray / minimized) the
+    /// engine stops streaming preview frames to the WebView.
+    ui_visible: AtomicBool,
 }
 
 const SETTINGS_FILE: &str = "settings.json";
@@ -157,7 +161,16 @@ impl Core {
                 lighting_dirty_since: None,
             }),
             dir,
+            ui_visible: AtomicBool::new(true),
         }
+    }
+
+    pub fn ui_visible(&self) -> bool {
+        self.ui_visible.load(Ordering::Relaxed)
+    }
+
+    pub fn set_ui_visible(&self, visible: bool) {
+        self.ui_visible.store(visible, Ordering::Relaxed);
     }
 
     pub fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {

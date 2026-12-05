@@ -19,7 +19,14 @@ use installer::LaunchMode;
 use state::Core;
 use updater::UpdaterState;
 
+fn set_ui_visible(app: &AppHandle, visible: bool) {
+    if let Some(core) = app.try_state::<Arc<Core>>() {
+        core.set_ui_visible(visible);
+    }
+}
+
 fn show_main(app: &AppHandle) {
+    set_ui_visible(app, true);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -126,6 +133,7 @@ pub fn run() {
                         } else {
                             Color(0, 0, 0, 255)
                         }));
+                        core.set_ui_visible(!minimized);
                         if !minimized {
                             let _ = w.show();
                             let _ = w.set_focus();
@@ -141,8 +149,8 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 let to_tray = window
                     .try_state::<Arc<Core>>()
                     .map(|c| {
@@ -153,8 +161,16 @@ pub fn run() {
                 if to_tray {
                     api.prevent_close();
                     let _ = window.hide();
+                    set_ui_visible(window.app_handle(), false);
                 }
             }
+            // Windows reports a 0x0 size while the window is minimized.
+            WindowEvent::Resized(size) => {
+                let on_screen = size.width > 0 && size.height > 0 && window.is_visible().unwrap_or(true);
+                set_ui_visible(window.app_handle(), on_screen);
+            }
+            WindowEvent::Focused(true) => set_ui_visible(window.app_handle(), true),
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_launch_mode,
@@ -162,6 +178,7 @@ pub fn run() {
             commands::set_lighting,
             commands::update_settings,
             commands::reconnect,
+            commands::set_ui_visible,
             commands::save_profile,
             commands::apply_profile,
             commands::delete_profile,

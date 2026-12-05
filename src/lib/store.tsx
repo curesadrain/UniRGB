@@ -91,8 +91,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       })
       .catch((e) => setError(String(e)));
 
+    // Stop the engine from streaming preview frames while nobody can see them
+    // (window hidden to tray / minimized) — saves CPU and IPC traffic.
+    const onVisibility = () => {
+      api.setUiVisible(!document.hidden).catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    onVisibility();
+
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", onVisibility);
       unlisten.forEach((u) => u());
     };
   }, []);

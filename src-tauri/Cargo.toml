@@ -1,6 +1,6 @@
 [package]
 name = "unirgb"
-version = "0.2.0"
+version = "0.3.0"
 description = "UniRGB — one app for every RGB light in your PC"
 authors = ["curesadrain"]
 license = "MIT"

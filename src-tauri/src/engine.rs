@@ -201,11 +201,17 @@ fn run(app: AppHandle, core: Arc<Core>) {
                 Err(e) => failure = Some(e),
             }
 
-            if failure.is_none() {
+            let ui_visible = core.ui_visible();
+            // The demo rig has no hardware: with the window hidden there is
+            // nothing to render for at all.
+            let skip_render = a.kind == Kind::Demo && !ui_visible;
+
+            if failure.is_none() && !skip_render {
                 let t = started.elapsed().as_secs_f64();
-                let emit_preview = frame_no % 2 == 0;
+                // Preview at half the engine rate, and only while it is visible.
+                let emit_preview = ui_visible && frame_no % 2 == 0;
                 let mut preview: HashMap<String, String> = HashMap::new();
-                let mut frames: Vec<(Device, Vec<Rgb>)> = Vec::new();
+                let mut frames: Vec<(u32, String, Vec<Rgb>)> = Vec::new();
                 {
                     let g = core.lock();
                     let total: usize = g.devices.iter().map(|d| d.led_count).sum();
@@ -221,16 +227,16 @@ fn run(app: AppHandle, core: Arc<Core>) {
                             None => true,
                         };
                         if stale {
-                            frames.push((dev.clone(), buf.clone()));
+                            frames.push((dev.index, dev.id.clone(), buf.clone()));
                         }
                     }
                 }
-                for (dev, colors) in frames {
-                    if let Err(e) = a.backend.update_leds(&dev, &colors) {
+                for (index, id, colors) in frames {
+                    if let Err(e) = a.backend.update_leds(index, &colors) {
                         failure = Some(e);
                         break;
                     }
-                    last_sent.insert(dev.id.clone(), (colors, Instant::now()));
+                    last_sent.insert(id, (colors, Instant::now()));
                 }
                 if emit_preview {
                     let _ = app.emit("frame", &preview);

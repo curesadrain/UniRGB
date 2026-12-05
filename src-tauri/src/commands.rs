@@ -85,6 +85,11 @@ pub fn update_settings(app: AppHandle, core: State<'_, Arc<Core>>, settings: Set
 }
 
 #[tauri::command]
+pub fn set_ui_visible(core: State<'_, Arc<Core>>, visible: bool) {
+    core.set_ui_visible(visible);
+}
+
+#[tauri::command]
 pub fn reconnect(core: State<'_, Arc<Core>>) {
     core.lock().reconnect = true;
 }

@@ -7,7 +7,7 @@ pub trait Backend: Send {
     fn devices(&mut self) -> Res<Vec<Device>>;
     /// Prepares a device for per-LED software control.
     fn prepare(&mut self, dev: &Device) -> Res<()>;
-    fn update_leds(&mut self, dev: &Device, colors: &[Rgb]) -> Res<()>;
+    fn update_leds(&mut self, index: u32, colors: &[Rgb]) -> Res<()>;
     /// Processes background notifications. Returns `true` if the device list changed.
     fn poll(&mut self) -> Res<bool>;
 }
@@ -37,8 +37,8 @@ impl Backend for OpenRgbBackend {
         self.client.set_custom_mode(dev.index)
     }
 
-    fn update_leds(&mut self, dev: &Device, colors: &[Rgb]) -> Res<()> {
-        self.client.update_leds(dev.index, colors)
+    fn update_leds(&mut self, index: u32, colors: &[Rgb]) -> Res<()> {
+        self.client.update_leds(index, colors)
     }
 
     fn poll(&mut self) -> Res<bool> {
@@ -141,7 +141,7 @@ impl Backend for DemoBackend {
         Ok(())
     }
 
-    fn update_leds(&mut self, _dev: &Device, _colors: &[Rgb]) -> Res<()> {
+    fn update_leds(&mut self, _index: u32, _colors: &[Rgb]) -> Res<()> {
         Ok(())
     }
 

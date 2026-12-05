@@ -12,8 +12,26 @@ function parseRgb(hex: string | undefined, ledIndex: number): [number, number, n
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+let offCache: { theme: string | undefined; color: string } | null = null;
+
+/** Unlit-dot color for the current theme (cached: getComputedStyle is not free at 30 fps). */
 function dotOffColor(): string {
-  return getComputedStyle(document.documentElement).getPropertyValue("--dot-off").trim() || "#1e1e1e";
+  const theme = document.documentElement.dataset.theme;
+  if (!offCache || offCache.theme !== theme) {
+    const color = getComputedStyle(document.documentElement).getPropertyValue("--dot-off").trim() || "#1e1e1e";
+    offCache = { theme, color };
+  }
+  return offCache.color;
+}
+
+/** Tracks an element's width without forcing layout every animation frame. */
+function observeWidth(el: Element, onWidth: (w: number) => void): () => void {
+  onWidth(el.getBoundingClientRect().width);
+  const ro = new ResizeObserver((entries) => {
+    for (const e of entries) onWidth(e.contentRect.width);
+  });
+  ro.observe(el);
+  return () => ro.disconnect();
 }
 
 function drawDot(
@@ -72,12 +90,13 @@ export function LedPreview({
     let raf = 0;
     let lastStamp = -1;
     let lastW = 0;
+    let cssW = 0;
+    const stopObserving = observeWidth(canvas, (w) => (cssW = w));
 
     const matrixZone = zone?.matrix ? zone : !zone && device.zones.length === 1 && device.zones[0].matrix ? device.zones[0] : null;
 
     const draw = () => {
-      const rect = canvas.getBoundingClientRect();
-      const w = Math.max(40, Math.floor(rect.width));
+      const w = Math.max(40, Math.floor(cssW));
       const h = height;
       const dpr = window.devicePixelRatio || 1;
       const resized = w !== lastW;
@@ -139,7 +158,10 @@ export function LedPreview({
     };
 
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      stopObserving();
+    };
   }, [device, zone, height]);
 
   return <canvas ref={ref} className="dotcanvas" style={{ height }} />;
@@ -161,11 +183,13 @@ export function RigPreview({ devices }: { devices: Device[] }) {
     let raf = 0;
     let lastStamp = -1;
     let lastW = 0;
+    let cssW = 0;
+    const stopObserving = observeWidth(canvas, (w) => (cssW = w));
     const h = 68;
+    const totalLeds = devices.reduce((n, d) => n + d.ledCount, 0);
 
     const draw = () => {
-      const rect = canvas.getBoundingClientRect();
-      const w = Math.max(80, Math.floor(rect.width));
+      const w = Math.max(80, Math.floor(cssW));
       const dpr = window.devicePixelRatio || 1;
       if (w !== lastW || frames.stamp !== lastStamp) {
         if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -178,7 +202,6 @@ export function RigPreview({ devices }: { devices: Device[] }) {
         ctx.clearRect(0, 0, w, h);
 
         const off = dotOffColor();
-        const totalLeds = devices.reduce((n, d) => n + d.ledCount, 0);
         if (totalLeds > 0) {
           const dots = Math.min(72, Math.max(devices.length * 4, Math.floor((w - 24) / 11)));
           const step = (w - 24) / Math.max(1, dots - 1);
@@ -205,7 +228,10 @@ export function RigPreview({ devices }: { devices: Device[] }) {
     };
 
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      stopObserving();
+    };
   }, [devices]);
 
   return <canvas ref={ref} className="dotcanvas" style={{ height: 68 }} />;

@@ -168,7 +168,15 @@ fn query_github_latest() -> Result<UpdateStatus, String> {
         .set("User-Agent", &format!("UniRGB/{}", env!("CARGO_PKG_VERSION")))
         .set("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| format!("Не удалось связаться с GitHub: {e}"))?;
+        .map_err(|e| match e {
+            ureq::Error::Status(404, _) => {
+                "Релизы UniRGB недоступны (репозиторий приватный или ещё нет релизов)".to_string()
+            }
+            ureq::Error::Status(403 | 429, _) => {
+                "GitHub временно ограничил запросы, попробуйте позже".to_string()
+            }
+            other => format!("Не удалось связаться с GitHub: {other}"),
+        })?;
 
     let rel: GhRelease = resp
         .into_json()

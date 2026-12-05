@@ -1,22 +1,22 @@
-import {
-  DEFAULT_EFFECT,
-  type ConnStatus,
-  type Device,
-  type Effect,
-  type Frame,
-  type InstallDefaults,
-  type InstallOptions,
-  type InstallResult,
-  type LaunchMode,
-  type LightingState,
-  type Profile,
-  type Rgb,
-  type Settings,
-  type Snapshot,
-  type UpdateStatus,
-  type Zone,
+import type {
+  ConnStatus,
+  Device,
+  Effect,
+  Frame,
+  InstallDefaults,
+  InstallOptions,
+  InstallResult,
+  LaunchMode,
+  LightingState,
+  Profile,
+  Rgb,
+  Settings,
+  Snapshot,
+  UpdateStatus,
+  Zone,
 } from "./api";
 import { hsvToRgb } from "./color";
+import { DEFAULT_EFFECT } from "./defaults";
 
 type Listener = (payload: unknown) => void;
 
@@ -362,7 +362,7 @@ export const webApi = {
       status: currentStatus(),
       update: { state: "idle" },
       autostart,
-      version: "0.2.0",
+      version: __APP_VERSION__,
     };
   },
   async checkForUpdates(): Promise<UpdateStatus> {
@@ -449,7 +449,7 @@ export const webApi = {
       installDir: "C:\\Users\\User\\AppData\\Local\\Programs\\UniRGB",
       exeSizeBytes: 3_120_000,
       existingInstall: false,
-      version: "0.1.0",
+      version: __APP_VERSION__,
       platform: "windows",
     };
   },

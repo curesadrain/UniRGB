@@ -5,6 +5,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="UniRGB — управление всей RGB-подсветкой компьютера" />
     <title>UniRGB</title>
+    <style>
+      html, body { margin: 0; background: #000; color: #f2f2f2; }
+      #boot-fault { font: 13px/1.5 Consolas, monospace; padding: 32px; white-space: pre-wrap; word-break: break-word; }
+      #boot-fault b { color: #d71921; letter-spacing: 0.12em; }
+    </style>
+    <script>
+      // Last-resort guard: if the bundle dies before React mounts, show the
+      // error instead of an empty black window.
+      (function () {
+        function fault(msg) {
+          var root = document.getElementById("root");
+          if (!root || root.childElementCount > 0) return;
+          root.innerHTML = '<div id="boot-fault"><b>UNIRGB · SYSTEM FAULT</b>\n\n</div>';
+          root.firstChild.appendChild(document.createTextNode(String(msg)));
+        }
+        window.addEventListener("error", function (e) { fault(e.error && e.error.stack || e.message); });
+        window.addEventListener("unhandledrejection", function (e) { fault(e.reason && e.reason.stack || e.reason); });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

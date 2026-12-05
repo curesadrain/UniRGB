@@ -40,7 +40,7 @@ jobs:
           workspaces: "./src-tauri -> target"
 
       - name: Install frontend dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build frontend
         run: npm run build
@@ -80,7 +80,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name != 'pull_request'
+    # Publish only from version tags; branch pushes just build and test.
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -92,6 +93,10 @@ jobs:
         id: meta
         run: |
           VER=$(jq -r .version src-tauri/tauri.conf.json)
+          if [ "v$VER" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match app version v$VER"
+            exit 1
+          fi
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
 
       - name: Download all platform binaries
@@ -109,18 +114,4 @@ jobs:
           draft: false
           prerelease: false
           files: dist-assets/*
-          body: |
-            ## UNI·RGB v${{ steps.meta.outputs.ver }}
-
-            ### Что нового в v0.2.0
-            - **Встроенное автообновление (In-App Updater):** автоматическая одиночная проверка обновлений при запуске (`0 Б/с` записи на SSD) и обновление прямо из приложения в один клик с автоматическим перезапуском (работает и в `Portable`, и в установленной версии).
-            - **Исправлен чёрный экран на Windows WebView2:** устранён дедлок инициализации окна при старте и блокировка `http://ipc.localhost` политикой CSP.
-
-            ### Что скачивать для Windows 10 / 11 (x64)
-            - **`UniRGB_${{ steps.meta.outputs.ver }}_Windows_x64_Setup.exe`** *(рекомендуется)* — **фирменный безрамочный установщик в стиле Nothing OS**.
-            - **`UniRGB_${{ steps.meta.outputs.ver }}_Windows_x64_Portable.exe`** — портативная версия без установки (также поддерживает обновление изнутри приложения).
-            - **`UniRGB_${{ steps.meta.outputs.ver }}_Windows_x64_ClassicNSIS.exe` / `.msi`** — классические системные инсталляторы.
-
-            ### Что скачивать для Linux (x64)
-            - **`UniRGB_${{ steps.meta.outputs.ver }}_Linux_amd64.deb`** — пакет для Ubuntu / Debian.
-            - **`UniRGB_${{ steps.meta.outputs.ver }}_Linux_x64_Portable`** — портативный исполняемый файл.
+          body_path: .github/release-notes.md

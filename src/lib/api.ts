@@ -125,53 +125,50 @@ export interface InstallResult {
 /** Device id → hex string of LED colors ("rrggbb" per LED). */
 export type Frame = Record<string, string>;
 
-import { webApi } from "./webFallback";
+export { DEFAULT_EFFECT } from "./defaults";
+
+type WebApi = typeof import("./webFallback")["webApi"];
 
 const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+// The browser fallback (demo rig + localStorage) is only needed outside Tauri,
+// so it is code-split and never loaded inside the desktop app.
+let webApiPromise: Promise<WebApi> | null = null;
+const web = <T,>(fn: (w: WebApi) => Promise<T>): Promise<T> => {
+  webApiPromise ??= import("./webFallback").then((m) => m.webApi);
+  return webApiPromise.then(fn);
+};
+
+const call = <T,>(cmd: string, args: Record<string, unknown> | undefined, fallback: (w: WebApi) => Promise<T>) =>
+  isTauri() ? invoke<T>(cmd, args) : web(fallback);
+
 export const api = {
-  launchMode: () => (isTauri() ? invoke<LaunchMode>("get_launch_mode") : webApi.launchMode()),
-  snapshot: () => (isTauri() ? invoke<Snapshot>("get_snapshot") : webApi.snapshot()),
-  setLighting: (lighting: LightingState) =>
-    isTauri() ? invoke<void>("set_lighting", { lighting }) : webApi.setLighting(lighting),
+  launchMode: () => call<LaunchMode>("get_launch_mode", undefined, (w) => w.launchMode()),
+  snapshot: () => call<Snapshot>("get_snapshot", undefined, (w) => w.snapshot()),
+  setLighting: (lighting: LightingState) => call<void>("set_lighting", { lighting }, (w) => w.setLighting(lighting)),
   updateSettings: (settings: Settings) =>
-    isTauri() ? invoke<Settings>("update_settings", { settings }) : webApi.updateSettings(settings),
-  reconnect: () => (isTauri() ? invoke<void>("reconnect") : webApi.reconnect()),
-  saveProfile: (name: string) =>
-    isTauri() ? invoke<Profile[]>("save_profile", { name }) : webApi.saveProfile(name),
-  applyProfile: (name: string) =>
-    isTauri() ? invoke<LightingState>("apply_profile", { name }) : webApi.applyProfile(name),
-  deleteProfile: (name: string) =>
-    isTauri() ? invoke<Profile[]>("delete_profile", { name }) : webApi.deleteProfile(name),
-  setAutostart: (enabled: boolean) =>
-    isTauri() ? invoke<boolean>("set_autostart", { enabled }) : webApi.setAutostart(enabled),
-  checkForUpdates: () =>
-    isTauri() ? invoke<UpdateStatus>("check_for_updates") : webApi.checkForUpdates(),
-  installUpdate: () =>
-    isTauri() ? invoke<void>("install_update") : webApi.installUpdate(),
-  installDefaults: () =>
-    isTauri() ? invoke<InstallDefaults>("get_install_defaults") : webApi.installDefaults(),
+    call<Settings>("update_settings", { settings }, (w) => w.updateSettings(settings)),
+  reconnect: () => call<void>("reconnect", undefined, (w) => w.reconnect()),
+  saveProfile: (name: string) => call<Profile[]>("save_profile", { name }, (w) => w.saveProfile(name)),
+  applyProfile: (name: string) => call<LightingState>("apply_profile", { name }, (w) => w.applyProfile(name)),
+  deleteProfile: (name: string) => call<Profile[]>("delete_profile", { name }, (w) => w.deleteProfile(name)),
+  setAutostart: (enabled: boolean) => call<boolean>("set_autostart", { enabled }, (w) => w.setAutostart(enabled)),
+  checkForUpdates: () => call<UpdateStatus>("check_for_updates", undefined, (w) => w.checkForUpdates()),
+  installUpdate: () => call<void>("install_update", undefined, (w) => w.installUpdate()),
+  installDefaults: () => call<InstallDefaults>("get_install_defaults", undefined, (w) => w.installDefaults()),
   performInstall: (opts: InstallOptions) =>
-    isTauri() ? invoke<InstallResult>("perform_install", { opts }) : webApi.performInstall(opts),
+    call<InstallResult>("perform_install", { opts }, (w) => w.performInstall(opts)),
   finishInstall: (args: { launch: boolean; exePath: string | null; portable: boolean }) =>
-    isTauri() ? invoke<void>("finish_install", args) : webApi.finishInstall(args),
+    call<void>("finish_install", args, (w) => w.finishInstall(args)),
   performUninstall: (removeData: boolean) =>
-    isTauri() ? invoke<void>("perform_uninstall", { removeData }) : webApi.performUninstall(removeData),
-  closeWindow: () => (isTauri() ? invoke<void>("close_window") : webApi.closeWindow()),
+    call<void>("perform_uninstall", { removeData }, (w) => w.performUninstall(removeData)),
+  closeWindow: () => call<void>("close_window", undefined, (w) => w.closeWindow()),
   dragWindow: () => (isTauri() ? invoke<void>("drag_window") : Promise.resolve()),
+  /** Tells the engine whether anyone is looking at the live preview. */
+  setUiVisible: (visible: boolean) =>
+    isTauri() ? invoke<void>("set_ui_visible", { visible }) : Promise.resolve(),
 };
 
 export function on<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {
-  return isTauri() ? listen<T>(event, (e) => cb(e.payload)) : webApi.on<T>(event, cb);
+  return isTauri() ? listen<T>(event, (e) => cb(e.payload)) : web((w) => w.on<T>(event, cb));
 }
-
-export const DEFAULT_EFFECT: Effect = {
-  kind: "static",
-  colors: [
-    [255, 255, 255],
-    [215, 25, 33],
-  ],
-  speed: 0.5,
-  brightness: 1,
-  reverse: false,
-};
