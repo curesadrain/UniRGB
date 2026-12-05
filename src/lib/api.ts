@@ -63,6 +63,7 @@ export interface Settings {
   demo: boolean;
   startMinimized: boolean;
   minimizeToTray: boolean;
+  checkUpdatesOnStart: boolean;
   theme: "dark" | "light";
   fps: number;
 }
@@ -80,12 +81,22 @@ export type ConnStatus =
   | { state: "demo" }
   | { state: "error"; message: string };
 
+export type UpdateStatus =
+  | { state: "idle" }
+  | { state: "checking" }
+  | { state: "upToDate" }
+  | { state: "available"; version: string; notes: string; url: string; size: number }
+  | { state: "downloading"; version: string; percent: number }
+  | { state: "installing"; version: string }
+  | { state: "error"; message: string };
+
 export interface Snapshot {
   settings: Settings;
   lighting: LightingState;
   profiles: Profile[];
   devices: Device[];
   status: ConnStatus;
+  update: UpdateStatus;
   autostart: boolean;
   version: string;
 }
@@ -134,6 +145,10 @@ export const api = {
     isTauri() ? invoke<Profile[]>("delete_profile", { name }) : webApi.deleteProfile(name),
   setAutostart: (enabled: boolean) =>
     isTauri() ? invoke<boolean>("set_autostart", { enabled }) : webApi.setAutostart(enabled),
+  checkForUpdates: () =>
+    isTauri() ? invoke<UpdateStatus>("check_for_updates") : webApi.checkForUpdates(),
+  installUpdate: () =>
+    isTauri() ? invoke<void>("install_update") : webApi.installUpdate(),
   installDefaults: () =>
     isTauri() ? invoke<InstallDefaults>("get_install_defaults") : webApi.installDefaults(),
   performInstall: (opts: InstallOptions) =>

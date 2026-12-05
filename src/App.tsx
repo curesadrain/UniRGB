@@ -35,15 +35,21 @@ function statusInfo(status: ConnStatus): { title: string; sub: string } {
 
 function Shell() {
   const [tab, setTab] = useState<Tab>("devices");
-  const { lighting, status, updateLighting, toastMessage } = useStore();
+  const [dismissedVer, setDismissedVer] = useState<string | null>(null);
+  const { lighting, status, update, version, updateLighting, installUpdate, toastMessage } = useStore();
   const st = statusInfo(status);
+
+  const showUpdateBanner =
+    (update.state === "available" && dismissedVer !== update.version) ||
+    update.state === "downloading" ||
+    update.state === "installing";
 
   return (
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
           <Wordmark />
-          <span className="label">Lighting OS</span>
+          <span className="label">Lighting OS · v{version}</span>
         </div>
 
         <nav className="nav" aria-label="Разделы">
@@ -99,6 +105,55 @@ function Shell() {
       </aside>
 
       <main className="main">
+        {showUpdateBanner && (
+          <div className="banner" style={{ marginBottom: 24, maxWidth: 1200 }}>
+            <div className="row">
+              <span className="mark" />
+              <div>
+                {update.state === "available" && (
+                  <>
+                    <strong>Доступно обновление UniRGB v{update.version}</strong>
+                    <div className="dim">
+                      Установится автоматически поверх текущей копии с перезапуском программы.
+                    </div>
+                  </>
+                )}
+                {update.state === "downloading" && (
+                  <>
+                    <strong>Загрузка обновления v{update.version}… {update.percent}%</strong>
+                    <div className="dim">Скачивание и проверка целостности исполняемого модуля</div>
+                  </>
+                )}
+                {update.state === "installing" && (
+                  <>
+                    <strong>Применение обновления v{update.version}…</strong>
+                    <div className="dim">Сейчас UniRGB перезапустится автоматически</div>
+                  </>
+                )}
+              </div>
+            </div>
+            {update.state === "available" && (
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => setDismissedVer(update.version)}
+                >
+                  Позже
+                </button>
+                <button
+                  id="btn-banner-update"
+                  type="button"
+                  className="btn small primary"
+                  onClick={installUpdate}
+                >
+                  Обновить сейчас
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {tab === "devices" && <DevicesPage onGoSync={() => setTab("sync")} />}
         {tab === "sync" && <SyncPage />}
         {tab === "profiles" && <ProfilesPage />}

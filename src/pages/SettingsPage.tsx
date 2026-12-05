@@ -3,7 +3,19 @@ import { Segmented, Switch } from "../components/Controls";
 import { useStore } from "../lib/store";
 
 export function SettingsPage() {
-  const { settings, status, autostart, version, updateSettings, reconnect, setAutostart, toast } = useStore();
+  const {
+    settings,
+    status,
+    update,
+    autostart,
+    version,
+    updateSettings,
+    reconnect,
+    setAutostart,
+    checkForUpdates,
+    installUpdate,
+    toast,
+  } = useStore();
   const [host, setHost] = useState(settings.host);
   const [port, setPort] = useState(String(settings.port));
 
@@ -23,6 +35,25 @@ export function SettingsPage() {
     toast(`Адрес SDK обновлён: ${host.trim()}:${p}`);
   };
 
+  const updateChip = (() => {
+    switch (update.state) {
+      case "idle":
+        return `v${version}`;
+      case "checking":
+        return "ПРОВЕРКА…";
+      case "upToDate":
+        return "АКТУАЛЬНА";
+      case "available":
+        return `ДОСТУПНА v${update.version}`;
+      case "downloading":
+        return `ЗАГРУЗКА ${update.percent}%`;
+      case "installing":
+        return "ПЕРЕЗАПУСК…";
+      case "error":
+        return "ОШИБКА";
+    }
+  })();
+
   return (
     <div className="page">
       <header className="page-head">
@@ -31,6 +62,82 @@ export function SettingsPage() {
           <h1>Настройки</h1>
         </div>
       </header>
+
+      <section className="card section">
+        <div className="row between">
+          <div>
+            <p className="label">Версия · v{version}</p>
+            <h2>Обновления UniRGB</h2>
+          </div>
+          <span className={update.state === "available" ? "chip red" : "chip"}>{updateChip}</span>
+        </div>
+
+        {update.state === "available" && (
+          <div className="stack" style={{ gap: 6 }}>
+            <div style={{ fontWeight: 500 }}>
+              Доступна новая сборка v{update.version}{" "}
+              {update.size > 0 ? `(${(update.size / (1024 * 1024)).toFixed(1)} МБ)` : ""}
+            </div>
+            <div className="dim" style={{ fontSize: 13 }}>
+              Обновление скачается и заменит текущий исполняемый файл на месте (работает и для Portable, и для установленной версии).
+            </div>
+          </div>
+        )}
+
+        {update.state === "downloading" && (
+          <div className="mono dim" style={{ fontSize: 12.5 }}>
+            Скачивание пакета обновления v{update.version}: {update.percent}%
+          </div>
+        )}
+
+        {update.state === "error" && (
+          <div className="mono" style={{ color: "var(--accent)", fontSize: 12 }}>
+            {update.message}
+          </div>
+        )}
+
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <button
+            id="btn-check-updates"
+            type="button"
+            className="btn"
+            disabled={
+              update.state === "checking" ||
+              update.state === "downloading" ||
+              update.state === "installing"
+            }
+            onClick={checkForUpdates}
+          >
+            {update.state === "checking" ? "Проверка…" : "Проверить обновления"}
+          </button>
+
+          {update.state === "available" && (
+            <button
+              id="btn-install-update"
+              type="button"
+              className="btn primary"
+              onClick={installUpdate}
+            >
+              Обновить до v{update.version} →
+            </button>
+          )}
+        </div>
+
+        <div>
+          <div className="setting">
+            <div className="text">
+              <span>Проверять обновления при запуске</span>
+              <small>Один фоновый запрос к GitHub Releases при старте программы (0 Б записи на SSD)</small>
+            </div>
+            <Switch
+              id="switch-check-updates"
+              label="Проверять обновления при запуске"
+              checked={settings.checkUpdatesOnStart}
+              onChange={(checkUpdatesOnStart) => updateSettings({ checkUpdatesOnStart })}
+            />
+          </div>
+        </div>
+      </section>
 
       <section className="card section">
         <div className="row between">

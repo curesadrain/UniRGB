@@ -56,19 +56,21 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $ver = (Get-Content "src-tauri/tauri.conf.json" | ConvertFrom-Json).version
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          Copy-Item "src-tauri/target/release/unirgb.exe" "release-assets/UniRGB_0.1.0_Windows_x64_Setup.exe"
-          Copy-Item "src-tauri/target/release/unirgb.exe" "release-assets/UniRGB_0.1.0_Windows_x64_Portable.exe"
-          Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1 | Copy-Item -Destination "release-assets/UniRGB_0.1.0_Windows_x64_ClassicNSIS.exe"
-          Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1 | Copy-Item -Destination "release-assets/UniRGB_0.1.0_Windows_x64.msi"
+          Copy-Item "src-tauri/target/release/unirgb.exe" "release-assets/UniRGB_${ver}_Windows_x64_Setup.exe"
+          Copy-Item "src-tauri/target/release/unirgb.exe" "release-assets/UniRGB_${ver}_Windows_x64_Portable.exe"
+          Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1 | Copy-Item -Destination "release-assets/UniRGB_${ver}_Windows_x64_ClassicNSIS.exe"
+          Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1 | Copy-Item -Destination "release-assets/UniRGB_${ver}_Windows_x64.msi"
 
       - name: Stage Linux release binaries
         if: runner.os == 'Linux'
         run: |
+          VER=$(jq -r .version src-tauri/tauri.conf.json)
           mkdir -p release-assets
-          cp src-tauri/target/release/unirgb release-assets/UniRGB_0.1.0_Linux_x64_Portable
-          chmod +x release-assets/UniRGB_0.1.0_Linux_x64_Portable
-          cp src-tauri/target/release/bundle/deb/*.deb release-assets/UniRGB_0.1.0_Linux_amd64.deb
+          cp src-tauri/target/release/unirgb "release-assets/UniRGB_${VER}_Linux_x64_Portable"
+          chmod +x "release-assets/UniRGB_${VER}_Linux_x64_Portable"
+          cp src-tauri/target/release/bundle/deb/*.deb "release-assets/UniRGB_${VER}_Linux_amd64.deb"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -84,6 +86,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Read app version
+        id: meta
+        run: |
+          VER=$(jq -r .version src-tauri/tauri.conf.json)
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+
       - name: Download all platform binaries
         uses: actions/download-artifact@v4
         with:
@@ -93,26 +103,24 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.1.0' }}
+          tag_name: v${{ steps.meta.outputs.ver }}
           target_commitish: ${{ github.sha }}
-          name: "UniRGB v0.1.0 — Nothing OS Edition"
+          name: "UniRGB v${{ steps.meta.outputs.ver }} — Nothing OS Edition"
           draft: false
           prerelease: false
           files: dist-assets/*
           body: |
-            ## UNI·RGB v0.1.0
+            ## UNI·RGB v${{ steps.meta.outputs.ver }}
 
-            Единое приложение для управления всей RGB-подсветкой компьютера через **OpenRGB SDK** в эстетике **Nothing OS** (фоновая запись на SSD — **0 Б/с**, вес ~3 МБ).
+            ### Что нового в v0.2.0
+            - **Встроенное автообновление (In-App Updater):** автоматическая одиночная проверка обновлений при запуске (`0 Б/с` записи на SSD) и обновление прямо из приложения в один клик с автоматическим перезапуском (работает и в `Portable`, и в установленной версии).
+            - **Исправлен чёрный экран на Windows WebView2:** устранён дедлок инициализации окна при старте и блокировка `http://ipc.localhost` политикой CSP.
 
             ### Что скачивать для Windows 10 / 11 (x64)
-            - **`UniRGB_0.1.0_Windows_x64_Setup.exe`** *(рекомендуется)* — **фирменный безрамочный установщик в стиле Nothing OS** (OLED-интерфейс, точечный индикатор прогресса, создание ярлыков на Рабочем столе и в «Пуске», регистрация и деинсталлятор в списке программ Windows, не требует прав администратора).
-            - **`UniRGB_0.1.0_Windows_x64_Portable.exe`** — портативная версия в одном файле (запускается сразу без установки).
-            - **`UniRGB_0.1.0_Windows_x64_ClassicNSIS.exe` / `.msi`** — классические системные инсталляторы с поддержкой тихой установки (`/S`).
+            - **`UniRGB_${{ steps.meta.outputs.ver }}_Windows_x64_Setup.exe`** *(рекомендуется)* — **фирменный безрамочный установщик в стиле Nothing OS**.
+            - **`UniRGB_${{ steps.meta.outputs.ver }}_Windows_x64_Portable.exe`** — портативная версия без установки (также поддерживает обновление изнутри приложения).
+            - **`UniRGB_${{ steps.meta.outputs.ver }}_Windows_x64_ClassicNSIS.exe` / `.msi`** — классические системные инсталляторы.
 
             ### Что скачивать для Linux (x64)
-            - **`UniRGB_0.1.0_Linux_amd64.deb`** — пакет для Ubuntu / Debian (`sudo apt install ./UniRGB_0.1.0_Linux_amd64.deb`).
-            - **`UniRGB_0.1.0_Linux_x64_Portable`** — одиночный исполняемый бинарник.
-
-            ### Быстрый старт с железом
-            1. Запустите **OpenRGB** → вкладка **SDK Server** → нажмите **Start Server** (`127.0.0.1:6742`).
-            2. Откройте **UniRGB** — контроллеры подхватятся автоматически (либо включите **«Демо-стенд»** для проверки эффектов без железа).
+            - **`UniRGB_${{ steps.meta.outputs.ver }}_Linux_amd64.deb`** — пакет для Ubuntu / Debian.
+            - **`UniRGB_${{ steps.meta.outputs.ver }}_Linux_x64_Portable`** — портативный исполняемый файл.

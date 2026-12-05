@@ -11,6 +11,7 @@ import {
   type Profile,
   type Settings,
   type Snapshot,
+  type UpdateStatus,
 } from "./api";
 import { frames } from "./frames";
 
@@ -20,6 +21,7 @@ interface Store {
   profiles: Profile[];
   devices: Device[];
   status: ConnStatus;
+  update: UpdateStatus;
   autostart: boolean;
   version: string;
   updateLighting: (fn: (l: LightingState) => LightingState) => void;
@@ -29,6 +31,8 @@ interface Store {
   applyProfile: (name: string) => Promise<void>;
   deleteProfile: (name: string) => Promise<void>;
   setAutostart: (v: boolean) => Promise<void>;
+  checkForUpdates: () => Promise<void>;
+  installUpdate: () => Promise<void>;
   toast: (msg: string) => void;
   toastMessage: { id: number; text: string } | null;
 }
@@ -68,6 +72,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     sub<Frame>("frame", (f) => frames.set(f));
     sub<ConnStatus>("status", (status) => setSnap((s) => (s ? { ...s, status } : s)));
+    sub<UpdateStatus>("update", (update) => setSnap((s) => (s ? { ...s, update } : s)));
     sub<Device[]>("devices", (devices) => {
       if (devices.length === 0) frames.clear();
       setSnap((s) => (s ? { ...s, devices } : s));
@@ -140,6 +145,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           setSnap((s) => (s ? { ...s, autostart } : s));
         } catch (e) {
           toast(`Автозапуск: ${e}`);
+        }
+      },
+      checkForUpdates: async () => {
+        try {
+          const update = await api.checkForUpdates();
+          setSnap((s) => (s ? { ...s, update } : s));
+          if (update.state === "upToDate") {
+            toast("Установлена актуальная версия UniRGB");
+          }
+        } catch (e) {
+          toast(`Обновление: ${e}`);
+        }
+      },
+      installUpdate: async () => {
+        try {
+          await api.installUpdate();
+        } catch (e) {
+          toast(`Ошибка обновления: ${e}`);
         }
       },
     };

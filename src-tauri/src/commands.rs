@@ -8,6 +8,7 @@ use tauri_plugin_autostart::ManagerExt;
 
 use crate::installer::LaunchMode;
 use crate::state::{Core, LightingState, Profile, Settings, Snapshot};
+use crate::updater::UpdaterState;
 
 type Cmd<T> = Result<T, String>;
 
@@ -21,7 +22,11 @@ pub fn get_launch_mode(mode: State<'_, LaunchMode>) -> LaunchMode {
 }
 
 #[tauri::command]
-pub fn get_snapshot(app: AppHandle, core: State<'_, Arc<Core>>) -> Snapshot {
+pub fn get_snapshot(
+    app: AppHandle,
+    core: State<'_, Arc<Core>>,
+    updater: State<'_, Arc<UpdaterState>>,
+) -> Snapshot {
     let g = core.lock();
     Snapshot {
         settings: g.settings.clone(),
@@ -29,6 +34,7 @@ pub fn get_snapshot(app: AppHandle, core: State<'_, Arc<Core>>) -> Snapshot {
         profiles: g.profiles.clone(),
         devices: g.devices.clone(),
         status: g.status.clone(),
+        update: updater.get(),
         autostart: autostart_enabled(&app),
         version: app.package_info().version.to_string(),
     }

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::effects::Effect;
 use crate::model::Device;
+use crate::updater::UpdateStatus;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -21,6 +22,7 @@ pub struct Settings {
     pub demo: bool,
     pub start_minimized: bool,
     pub minimize_to_tray: bool,
+    pub check_updates_on_start: bool,
     pub theme: String,
     pub fps: u32,
 }
@@ -34,6 +36,7 @@ impl Default for Settings {
             demo: false,
             start_minimized: false,
             minimize_to_tray: true,
+            check_updates_on_start: true,
             theme: "dark".into(),
             fps: 30,
         }
@@ -97,6 +100,7 @@ pub struct Snapshot {
     pub profiles: Vec<Profile>,
     pub devices: Vec<Device>,
     pub status: ConnStatus,
+    pub update: UpdateStatus,
     pub autostart: bool,
     pub version: String,
 }

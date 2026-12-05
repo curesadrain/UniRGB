@@ -13,6 +13,7 @@ import {
   type Rgb,
   type Settings,
   type Snapshot,
+  type UpdateStatus,
   type Zone,
 } from "./api";
 import { hsvToRgb } from "./color";
@@ -260,6 +261,7 @@ let settings: Settings = loadJson<Settings>("unirgb.settings", {
   demo: true,
   startMinimized: false,
   minimizeToTray: true,
+  checkUpdatesOnStart: true,
   theme: "dark",
   fps: 30,
 });
@@ -358,9 +360,20 @@ export const webApi = {
       profiles,
       devices: activeDevices(),
       status: currentStatus(),
+      update: { state: "idle" },
       autostart,
-      version: "0.1.0",
+      version: "0.2.0",
     };
+  },
+  async checkForUpdates(): Promise<UpdateStatus> {
+    emit("update", { state: "checking" } satisfies UpdateStatus);
+    await new Promise((r) => setTimeout(r, 500));
+    const res: UpdateStatus = { state: "upToDate" };
+    emit("update", res);
+    return res;
+  },
+  async installUpdate(): Promise<void> {
+    /* browser stub */
   },
   async setLighting(next: LightingState): Promise<void> {
     lighting = next;
