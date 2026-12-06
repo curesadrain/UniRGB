@@ -220,6 +220,8 @@ pub fn run() {
             commands::disable_boot_lighting,
             commands::resize_zones,
             commands::list_monitors,
+            fans::service_call,
+            components::install_usbpcap,
             fans::fans_state,
             fans::fans_set_config,
             fans::fans_reset_all,

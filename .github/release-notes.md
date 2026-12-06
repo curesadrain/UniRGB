@@ -1,32 +1,29 @@
-## UNI·RGB v0.7.0 — Power-on color, Ambilight, hub fans
+## UNI·RGB v0.8.0 — Learning mode
 
 ### English
-- **Fixed: the fan service would not start.** Its manifest was malformed XML, so Windows refused to launch it with a SideBySide error. A CI test now checks the manifest. *Settings → Install / update services* repairs a service that is installed but stopped.
-- **Power-on color.** *Settings → Lighting at power-on* sets one static color that shows until UniRGB starts its effects.
-  - Controllers that can store a mode get it written to their own memory and show it from power-on, BIOS included. Examples: ASUS Aura motherboards, Gigabyte GPUs.
-  - All other devices get it from the OpenRGB service. It applies an OpenRGB startup/shutdown profile early in Windows boot, before login, and again right before shutdown.
-- **Ambilight.** A new "Ambilight" effect lights a strip behind the monitor with the colors at the screen edges. You set the monitor, start corner, direction, LEDs per side (or automatic), lead-in LEDs to skip, capture depth, smoothing and saturation.
-- **Fans on hubs and ARGB headers.**
-  - On Lian Li UNI Hub SL-Infinity, set the number of fans per group. This configures the channels in OpenRGB and tells the hub the fan count, which it needs to report RPM.
-  - Motherboard ARGB headers get an LED-count setting.
-- **Per-LED colors on small zones**, such as the two LEDs of a GALAHAD II Trinity pump head.
+- **Learning mode (experimental).** *Devices → + Teach a device* builds a driver for RGB devices that OpenRGB doesn't support. UniRGB records what the vendor's own app sends to the device while you set six colors one after another. From that recording it works out the protocol: packet templates, which bytes carry R/G/B for each LED, the scale (0–255 or 0–100), and checksums (sum/xor/CRC8/CRC16).
+  - Before saving, UniRGB sends test colors to the device for you to check.
+  - Learned devices then work like any other device: effects, sync, profiles and power-on color.
+- **Capture** goes through the open-source USBPcap driver.
+  - It is installed once on demand: one UAC prompt plus a reboot.
+  - Only host → device data is recorded. Keystrokes and mouse movement are never captured.
+  - A capture stops on its own after 10 minutes.
+  - Every recording is saved to `C:\ProgramData\UniRGB\captures`, even when learning fails, so a driver can still be written by hand.
+- **Works with** USB HID devices that use SET_REPORT feature/output reports or interrupt OUT.
+- **Doesn't work with:** vendor-specific USB requests, encrypted or rolling-counter protocols, and devices that aren't USB (RAM, GPU, motherboard).
 
 ### Українська
-- **Виправлено: служба вентиляторів не запускалася** через пошкоджений маніфест. Додано тест у CI.
-- **Колір при ввімкненні ПК.** Пристрої, що вміють зберігати колір, показують його ще в BIOS. Решті його застосовує служба OpenRGB на початку завантаження Windows і перед вимкненням.
-- **Амбілайт**: стрічка за монітором повторює кольори країв екрана.
-- **Кількість вентиляторів на хабі SL-Infinity і світлодіодів на ARGB-роз'ємах.** Окремі кольори для кожного світлодіода малих зон.
+- **Режим навчання (експериментальний)**: «Пристрої → + Навчити пристрій». UniRGB записує команди програми виробника, поки ви по черзі ставите шість кольорів, і будує драйвер. Після перевірки пристрій працює як усі інші.
+- Запис іде через драйвер USBPcap (ставиться один раз, потрібне перезавантаження). Записуються лише дані від комп'ютера до пристрою, натискання клавіш не потрапляють у запис.
 
 ### Русский
-- **Исправлено: служба вентиляторов не запускалась** из-за повреждённого манифеста. Добавлен тест в CI.
-- **Цвет при включении ПК.** Устройства, которые умеют хранить цвет, показывают его ещё в BIOS. Остальным его применяет служба OpenRGB в начале загрузки Windows и перед выключением.
-- **Амбилайт**: лента за монитором повторяет цвета краёв экрана.
-- **Количество вентиляторов на хабе SL-Infinity и светодиодов на ARGB-разъёмах.** Отдельные цвета для каждого светодиода малых зон.
+- **Режим обучения (экспериментальный)**: «Устройства → + Обучить устройство». UniRGB записывает команды программы производителя, пока вы по очереди ставите шесть цветов, и строит драйвер. После проверки устройство работает как все остальные.
+- Запись идёт через драйвер USBPcap (ставится один раз, нужна перезагрузка). Записываются только данные от компьютера к устройству, нажатия клавиш в запись не попадают.
 
 ### Downloads / Завантаження / Что скачивать
-- **`UniRGB_0.7.0_Windows_x64_Setup.exe`** — installer *(recommended)*.
-- **`UniRGB_0.7.0_Windows_x64_Portable.exe`** — portable.
-- **`UniRGB_0.7.0_Windows_x64_ClassicNSIS.exe` / `.msi`** — classic installers.
-- **`UniRGB_0.7.0_Linux_amd64.deb`**, **`UniRGB_0.7.0_Linux_x64_Portable`** — Linux. No fan control, Ambilight or bundled OpenRGB.
+- **`UniRGB_0.8.0_Windows_x64_Setup.exe`** — installer *(recommended)*.
+- **`UniRGB_0.8.0_Windows_x64_Portable.exe`** — portable.
+- **`UniRGB_0.8.0_Windows_x64_ClassicNSIS.exe` / `.msi`** — classic installers.
+- **`UniRGB_0.8.0_Linux_amd64.deb`**, **`UniRGB_0.8.0_Linux_x64_Portable`** — Linux. No learning mode, fan control or Ambilight.
 
-After updating from 0.6.0, open *Settings → Install / update services* (one UAC prompt) to repair the fan service.
+After updating, open *Settings → Install / update services* (one UAC prompt) to update the UniRGB service.

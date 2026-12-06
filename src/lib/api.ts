@@ -159,6 +159,7 @@ export interface ComponentsInfo {
   fansInstalled: boolean;
   fansRunning: boolean;
   fansOutdated: boolean;
+  usbpcapInstalled: boolean;
   busy: boolean;
   update: OpenRgbUpdate;
   message: string | null;
@@ -344,6 +345,10 @@ export const api = {
   resizeZones: (deviceId: string, sizes: { zone: string; size: number }[]) =>
     call<void>("resize_zones", { deviceId, sizes }, (w) => w.resizeZones(deviceId, sizes)),
   listMonitors: () => call<MonitorInfo[]>("list_monitors", undefined, (w) => w.listMonitors()),
+  /** Learning-mode commands of the UniRGB service (usbStatus, usbDevices, capture*, learned*). */
+  serviceCall: (body: Record<string, unknown>) =>
+    call<unknown>("service_call", { body }, (w) => w.serviceCall(body)),
+  installUsbpcap: () => call<ComponentsInfo>("install_usbpcap", undefined, (w) => w.components()),
   dragWindow: () => (isTauri() ? invoke<void>("drag_window") : Promise.resolve()),
   /** Tells the engine whether anyone is looking at the live preview. */
   setUiVisible: (visible: boolean) =>

@@ -7,6 +7,7 @@
   <ItemGroup>
     <!-- Only the hardware-free logic is shared with the service. -->
     <Compile Include="..\UniRGB.Fans\Core\Core.cs" Link="Core.cs" />
+    <Compile Include="..\UniRGB.Fans\Core\Learn.cs" Link="Learn.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />

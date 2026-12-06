@@ -4,11 +4,13 @@ import { effectFor, useStore } from "../lib/store";
 import { EFFECT_TITLE, EffectEditor } from "../components/EffectEditor";
 import { DeviceIcon, KIND_LABEL } from "../components/Icons";
 import { LedPreview } from "../components/LedPreview";
+import { LearnPage } from "./LearnPage";
 
 export function DevicesPage({ onGoSync }: { onGoSync: () => void }) {
   const { devices, lighting, status, updateLighting, updateSettings, reconnect } = useStore();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedZone, setSelectedZone] = useState<string | null>(null);
+  const [learning, setLearning] = useState(false);
 
   const selected = devices.find((d) => d.id === selectedId) ?? null;
 
@@ -18,6 +20,10 @@ export function DevicesPage({ onGoSync }: { onGoSync: () => void }) {
       setSelectedZone(null);
     }
   }, [selectedId, selected]);
+
+  if (learning) {
+    return <LearnPage onBack={() => setLearning(false)} />;
+  }
 
   if (selected) {
     return (
@@ -45,6 +51,15 @@ export function DevicesPage({ onGoSync }: { onGoSync: () => void }) {
           <h1>Устройства</h1>
         </div>
         <div className="row">
+          <button
+            id="btn-learn"
+            type="button"
+            className="btn"
+            title="Записать протокол из программы производителя и сделать драйвер"
+            onClick={() => setLearning(true)}
+          >
+            + Обучить устройство
+          </button>
           <button id="btn-rescan" type="button" className="btn" onClick={reconnect}>
             Обновить
           </button>
@@ -221,11 +236,14 @@ function DeviceDetail({
           </p>
           <h1>{device.name}</h1>
         </div>
-        {lighting.sync && (
-          <span className="chip red" title="При изменении параметров синхронизация отключится автоматически">
-            Режим Sync активен
-          </span>
-        )}
+        <div className="row">
+          {lighting.sync && (
+            <span className="chip red" title="При изменении параметров синхронизация отключится автоматически">
+              Режим Sync активен
+            </span>
+          )}
+          {device.location.startsWith("LEARNED:") && <ForgetLearned device={device} onDone={onBack} />}
+        </div>
       </header>
 
       <div className="detail">
@@ -471,5 +489,29 @@ function ZoneSizes({ device }: { device: Device }) {
         </button>
       </div>
     </section>
+  );
+}
+
+/** Removes the driver of a device added through learning mode. */
+function ForgetLearned({ device, onDone }: { device: Device; onDone: () => void }) {
+  const { toast, reconnect } = useStore();
+  return (
+    <button
+      type="button"
+      className="btn small danger"
+      onClick={async () => {
+        if (!window.confirm(`Удалить выученный драйвер «${device.name}»?`)) return;
+        try {
+          await api.serviceCall({ cmd: "learnedDelete", id: device.location.slice("LEARNED:".length) });
+          toast("Драйвер удалён");
+          reconnect();
+          onDone();
+        } catch (e) {
+          toast(`${e}`);
+        }
+      }}
+    >
+      Удалить драйвер
+    </button>
   );
 }

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::fans::LearnedLink;
 use crate::model::{color_mode, mode_flags, Device, Matrix, Mode, Rgb, Zone, ZoneKind};
 use crate::openrgb::{OpenRgbClient, Res};
 
@@ -129,6 +130,132 @@ impl Backend for OpenRgbBackend {
             Ok(BootOutcome::Windows { mode: mode.name.clone() })
         })();
         res.unwrap_or_else(|error| BootOutcome::Failed { error })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Learned devices (learning mode) on top of another backend
+// ---------------------------------------------------------------------------
+
+/// Device indices from here on belong to learned devices.
+pub const LEARNED_BASE: u32 = 100_000;
+
+/// Wraps the main backend (OpenRGB/demo) and appends devices that were
+/// taught in learning mode; their frames go to the UniRGB service.
+pub struct WithLearned {
+    pub main: Box<dyn Backend>,
+    link: LearnedLink,
+    learned: Vec<(String, usize)>,
+    checked: std::time::Instant,
+}
+
+impl WithLearned {
+    pub fn new(main: Box<dyn Backend>) -> Self {
+        WithLearned { main, link: LearnedLink::new(), learned: Vec::new(), checked: std::time::Instant::now() }
+    }
+
+    fn learned_devices(&mut self) -> Vec<Device> {
+        let list = match self.link.call(&serde_json::json!({ "cmd": "learnedList" })) {
+            Ok(v) => v.as_array().cloned().unwrap_or_default(),
+            Err(_) => Vec::new(),
+        };
+        let mut out = Vec::new();
+        self.learned.clear();
+        for (i, d) in list.iter().enumerate() {
+            let (Some(id), Some(leds)) = (d["id"].as_str(), d["leds"].as_u64()) else { continue };
+            if d["present"].as_bool() == Some(false) || leds == 0 {
+                continue;
+            }
+            let leds = leds as usize;
+            let name = d["name"].as_str().filter(|s| !s.is_empty()).unwrap_or(id).to_string();
+            let location = format!("LEARNED:{id}");
+            let mut dev = Device {
+                index: LEARNED_BASE + i as u32,
+                id: Device::make_id(&name, &location, ""),
+                name,
+                vendor: "UniRGB · обучено".into(),
+                description: "Драйвер из режима обучения".into(),
+                version: String::new(),
+                serial: String::new(),
+                location,
+                kind: d["deviceKind"].as_str().unwrap_or("unknown").to_string(),
+                modes: vec![Mode { name: "Direct".into(), flags: 1 << 5, color_mode: 1, ..Default::default() }],
+                active_mode: 0,
+                zones: vec![linear("LEDs", leds)],
+                led_count: 0,
+                positions: vec![],
+            };
+            dev.finalize();
+            self.learned.push((id.to_string(), leds));
+            out.push(dev);
+        }
+        out
+    }
+
+    fn send_learned(&mut self, index: u32, colors: &[Rgb]) {
+        let Some((id, leds)) = self.learned.get((index - LEARNED_BASE) as usize).cloned() else { return };
+        let mut hex = String::with_capacity(leds * 6);
+        for i in 0..leds {
+            let c = colors.get(i).copied().unwrap_or(Rgb::BLACK);
+            hex.push_str(&format!("{:02x}{:02x}{:02x}", c.0, c.1, c.2));
+        }
+        // A learned device failing must never stop the OpenRGB lighting.
+        let _ = self.link.call(&serde_json::json!({ "cmd": "learnedFrame", "id": id, "rgb": hex }));
+    }
+}
+
+impl Backend for WithLearned {
+    fn devices(&mut self) -> Res<Vec<Device>> {
+        let mut devs = self.main.devices()?;
+        devs.extend(self.learned_devices());
+        self.checked = std::time::Instant::now();
+        Ok(devs)
+    }
+
+    fn prepare(&mut self, dev: &Device) -> Res<()> {
+        if dev.index >= LEARNED_BASE {
+            return Ok(());
+        }
+        self.main.prepare(dev)
+    }
+
+    fn update_leds(&mut self, index: u32, colors: &[Rgb]) -> Res<()> {
+        if index >= LEARNED_BASE {
+            self.send_learned(index, colors);
+            return Ok(());
+        }
+        self.main.update_leds(index, colors)
+    }
+
+    fn poll(&mut self) -> Res<bool> {
+        let changed = self.main.poll()?;
+        // Learned drivers can be added/removed or devices plugged in: re-check now and then.
+        if !changed && self.checked.elapsed() > std::time::Duration::from_secs(5) {
+            self.checked = std::time::Instant::now();
+            let before = self.learned.clone();
+            let _ = self.learned_devices();
+            return Ok(before != self.learned);
+        }
+        Ok(changed)
+    }
+
+    fn resize_zone(&mut self, index: u32, zone_idx: u32, size: u32) -> Res<()> {
+        if index >= LEARNED_BASE {
+            return Err("Размер зоны выученного устройства задаётся драйвером".into());
+        }
+        self.main.resize_zone(index, zone_idx, size)
+    }
+
+    fn apply_boot(&mut self, dev: &Device, color: Rgb, save: bool) -> BootOutcome {
+        if dev.index >= LEARNED_BASE {
+            self.send_learned(dev.index, &vec![color; dev.led_count]);
+            let r = self.link.call(&serde_json::json!({ "cmd": "learnedBoot", "color": [color.0, color.1, color.2] }));
+            return match r {
+                Ok(_) => BootOutcome::Windows { mode: "UniRGB".into() },
+                Err(error) => BootOutcome::Failed { error },
+            };
+        }
+        self.main.apply_boot(dev, color, save)
     }
 }
 

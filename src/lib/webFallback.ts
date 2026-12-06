@@ -393,6 +393,7 @@ const components: ComponentsInfo = {
   fansInstalled: false,
   fansRunning: false,
   fansOutdated: false,
+  usbpcapInstalled: true,
   busy: false,
   update: { state: "idle" },
   message: null,
@@ -524,7 +525,65 @@ function fansDemo(): FansState {
   };
 }
 
+// Demo of the learning-mode service API.
+let demoCapture: { packets: number; marks: number } | null = null;
+const demoLearned: Array<{ id: string; name: string; deviceKind: string; leds: number }> = [];
+
 export const webApi = {
+  async serviceCall(body: Record<string, unknown>): Promise<unknown> {
+    await new Promise((r) => setTimeout(r, 150));
+    switch (body.cmd) {
+      case "usbStatus":
+        if (demoCapture) demoCapture.packets += 7;
+        return { driverInstalled: true, filters: 2, capturing: !!demoCapture, packets: demoCapture?.packets ?? 0, error: null };
+      case "usbDevices":
+        return [
+          { vid: 0x3554, pid: 0xf548, name: "2.4G Wireless Receiver", manufacturer: "Compx", hid: true, learned: false },
+          { vid: 0x3554, pid: 0xf549, name: "2.4G Dual Mode Mouse", manufacturer: "compx", hid: true, learned: false },
+          { vid: 0x0489, pid: 0xe0e2, name: null, manufacturer: null, hid: false, learned: false },
+        ];
+      case "captureStart":
+        demoCapture = { packets: 0, marks: 0 };
+        return { started: true };
+      case "captureMark":
+        if (demoCapture) demoCapture.marks++;
+        return { packets: demoCapture?.packets ?? 0 };
+      case "captureCancel":
+        demoCapture = null;
+        return {};
+      case "captureStop": {
+        const packets = demoCapture?.packets ?? 0;
+        demoCapture = null;
+        return {
+          file: "C:\\ProgramData\\UniRGB\\captures\\3554-f548-demo.json",
+          packets,
+          result: {
+            ok: true,
+            log: [
+              `Перехвачено пакетов от компьютера к устройству: ${packets}`,
+              "Посылка цвета: 2 пакет(ов), длины 64, 64 байт",
+              "Найдено светодиодов: 21, контрольные суммы: sum8",
+              "Драйвер построен. Проверьте его на устройстве.",
+            ],
+            driver: { name: "Compx 2.4G Wireless Receiver", deviceKind: "keyboard", leds: 21, verified: false, notes: [], vid: 0x3554, pid: 0xf548 },
+          },
+        };
+      }
+      case "learnedTest":
+        return {};
+      case "learnedSave": {
+        const d = body.driver as { name: string; deviceKind: string; leds: number };
+        demoLearned.push({ id: "3554-f548", name: d.name, deviceKind: d.deviceKind, leds: d.leds });
+        return { file: "demo" };
+      }
+      case "learnedList":
+        return demoLearned;
+      case "learnedDelete":
+        return {};
+      default:
+        throw new Error(`unknown cmd ${String(body.cmd)}`);
+    }
+  },
   async applyBootLighting(color: Rgb, _save: boolean): Promise<BootReport> {
     await new Promise((r) => setTimeout(r, 600));
     settings = { ...settings, bootColor: color, bootEnabled: true };

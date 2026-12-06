@@ -17,9 +17,12 @@ fn main() {
     let version = |key: &str| manifest[key]["version"].as_str().expect("vendor.json version").to_string();
     println!("cargo:rustc-env=UNIRGB_OPENRGB_VERSION={}", version("openrgb"));
     println!("cargo:rustc-env=UNIRGB_PAWNIO_VERSION={}", version("pawnio"));
+    println!("cargo:rerun-if-changed=vendor/USBPcapSetup.exe");
 
     let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
-    let payload = Path::new("vendor/openrgb-win64.zip").exists() && Path::new("vendor/PawnIO_setup.exe").exists();
+    let payload = Path::new("vendor/openrgb-win64.zip").exists()
+        && Path::new("vendor/PawnIO_setup.exe").exists()
+        && Path::new("vendor/USBPcapSetup.exe").exists();
     if windows && payload {
         println!("cargo:rustc-cfg=bundled_openrgb");
     } else if windows {

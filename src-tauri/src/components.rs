@@ -50,6 +50,8 @@ static OPENRGB_ZIP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "
 #[cfg(bundled_fans)]
 static FANS_ZIP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/fans.zip"));
 #[cfg(bundled_openrgb)]
+static USBPCAP_SETUP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/USBPcapSetup.exe"));
+#[cfg(bundled_openrgb)]
 static PAWNIO_SETUP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/PawnIO_setup.exe"));
 
 /// Whether this build can install/manage OpenRGB itself.
@@ -114,6 +116,8 @@ pub struct ComponentsInfo {
     pub fans_running: bool,
     /// Installed fan service is older than the one inside this UniRGB.
     pub fans_outdated: bool,
+    /// USBPcap filter driver (learning mode) is installed.
+    pub usbpcap_installed: bool,
     pub busy: bool,
     pub update: OpenRgbUpdate,
     pub message: Option<String>,
@@ -139,6 +143,7 @@ impl Default for Components {
                 fans_installed: false,
                 fans_running: false,
                 fans_outdated: false,
+                usbpcap_installed: false,
                 busy: false,
                 update: OpenRgbUpdate::Idle,
                 message: None,
@@ -462,6 +467,14 @@ fn arg_value(args: &[String], key: &str) -> Option<PathBuf> {
 /// code when this process was started as the elevated helper.
 pub fn cli_entry() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
+    if let Some(setup) = arg_value(&args, "--usbpcap-install") {
+        let log = arg_value(&args, "--log");
+        let result = elevated_install_usbpcap(&setup);
+        if let (Some(log), Err(e)) = (&log, &result) {
+            let _ = fs::write(log, e);
+        }
+        return Some(if result.is_ok() { 0 } else { 1 });
+    }
     let install = args.iter().any(|a| a == "--components-install");
     let remove = args.iter().any(|a| a == "--components-remove");
     let conflicts = args.iter().position(|a| a == "--conflicts");
@@ -558,6 +571,59 @@ fn elevated_install(stage: Option<&Path>, pawnio: Option<&Path>) -> Result<(), S
         sc(&["start", SERVICE_NAME])?;
     }
     Ok(())
+}
+
+/// Runs the signed upstream USBPcap installer silently (NSIS `/S`).
+#[cfg(windows)]
+fn elevated_install_usbpcap(setup: &Path) -> Result<(), String> {
+    if service_state("USBPcap").is_some() {
+        return Ok(());
+    }
+    let status = Command::new(setup)
+        .arg("/S")
+        .status()
+        .map_err(|e| format!("Не удалось запустить установщик USBPcap: {e}"))?;
+    if service_state("USBPcap").is_none() {
+        return Err(format!("Установщик USBPcap завершился с кодом {}", status.code().unwrap_or(-1)));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn elevated_install_usbpcap(_setup: &Path) -> Result<(), String> {
+    Err("Только для Windows".into())
+}
+
+/// Installs the USBPcap filter driver for learning mode (one UAC prompt;
+/// Windows needs a reboot before the driver sees the devices).
+#[cfg(bundled_openrgb)]
+fn install_usbpcap_blocking() -> Result<(), String> {
+    let stage = Stage::new()?;
+    let setup = stage.root.join("USBPcapSetup.exe");
+    fs::write(&setup, USBPCAP_SETUP).map_err(|e| e.to_string())?;
+    run_elevated(&["--usbpcap-install".to_string(), setup.to_string_lossy().into_owned()])
+}
+
+#[cfg(not(bundled_openrgb))]
+fn install_usbpcap_blocking() -> Result<(), String> {
+    Err("Эта сборка UniRGB не содержит USBPcap (только Windows-релиз)".into())
+}
+
+#[tauri::command]
+pub async fn install_usbpcap(app: AppHandle) -> Result<ComponentsInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let comps = app.state::<Arc<Components>>().inner().clone();
+        comps.modify(&app, |i| i.busy = true);
+        let result = install_usbpcap_blocking();
+        comps.modify(&app, |i| {
+            i.busy = false;
+            i.message = result.as_ref().err().cloned();
+        });
+        refresh(&app, &comps);
+        result.map(|_| comps.get())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Installs/updates the fan service from a staged folder. Stopping the old
@@ -712,6 +778,7 @@ fn refresh(app: &AppHandle, comps: &Components) {
     let service = service_state(SERVICE_NAME).is_some();
     let pawnio = pawnio_installed();
     let fans = service_state(FANS_SERVICE);
+    let usbpcap = service_state("USBPcap").is_some();
     let fans_outdated = fans.is_some()
         && fans_version().map_or(true, |v| version_newer(env!("CARGO_PKG_VERSION"), &v));
     comps.modify(app, |i| {
@@ -720,6 +787,7 @@ fn refresh(app: &AppHandle, comps: &Components) {
         i.fans_installed = fans.is_some();
         i.fans_running = fans == Some(true);
         i.fans_outdated = fans_outdated;
+        i.usbpcap_installed = usbpcap;
         i.openrgb_version = installed_version(i.mode);
     });
 }

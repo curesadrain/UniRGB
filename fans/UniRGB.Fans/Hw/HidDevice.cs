@@ -55,6 +55,15 @@ namespace UniRGB.Fans.Hw
             }
         }
 
+        public void SetOutputReport(byte[] data)
+        {
+            lock (_io)
+            {
+                var b = Padded(data, Info.OutputLen);
+                if (!HidD_SetOutputReport(_h, b, b.Length)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SetOutputReport");
+            }
+        }
+
         public byte[] GetInputReport(byte reportId)
         {
             lock (_io)
@@ -276,6 +285,7 @@ namespace UniRGB.Fans.Hw
         [DllImport("hid.dll")] static extern bool HidD_FreePreparsedData(IntPtr pp);
         [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr pp, out HIDP_CAPS caps);
         [DllImport("hid.dll", SetLastError = true)] static extern bool HidD_SetFeature(SafeFileHandle h, byte[] b, int len);
+        [DllImport("hid.dll", SetLastError = true)] static extern bool HidD_SetOutputReport(SafeFileHandle h, byte[] b, int len);
         [DllImport("hid.dll", SetLastError = true)] static extern bool HidD_GetInputReport(SafeFileHandle h, byte[] b, int len);
         [DllImport("hid.dll", SetLastError = true)] static extern bool HidD_FlushQueue(SafeFileHandle h);
 

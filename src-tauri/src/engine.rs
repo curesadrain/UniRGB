@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 use crate::ambilight::{self, Grabber, Screen};
-use crate::backend::{Backend, BootDeviceReport, DemoBackend, OpenRgbBackend};
+use crate::backend::{Backend, BootDeviceReport, DemoBackend, OpenRgbBackend, WithLearned};
 use crate::effects::{self, Effect, EffectKind};
 use crate::model::{Device, Rgb};
 use crate::openrgb::{self, OpenRgbClient};
@@ -332,7 +332,7 @@ fn run(app: AppHandle, core: Arc<Core>) {
         if active.is_none() {
             match want_kind {
                 Kind::Demo => {
-                    let mut b: Box<dyn Backend> = Box::new(DemoBackend);
+                    let mut b: Box<dyn Backend> = Box::new(WithLearned::new(Box::new(DemoBackend)));
                     let devs = b.devices().unwrap_or_default();
                     publish_devices(&app, &core, devs);
                     set_status(&app, &core, ConnStatus::Demo);
@@ -340,16 +340,17 @@ fn run(app: AppHandle, core: Arc<Core>) {
                 }
                 Kind::OpenRgb if (auto || reconnect) && Instant::now() >= next_attempt => {
                     set_status(&app, &core, ConnStatus::Connecting);
-                    let result = OpenRgbBackend::connect(&host, port).and_then(|mut b| {
+                    let result = OpenRgbBackend::connect(&host, port).and_then(|b| {
+                        let protocol = b.protocol();
+                        let mut b = WithLearned::new(Box::new(b));
                         let devs = b.devices()?;
                         for d in &devs {
                             b.prepare(d)?;
                         }
-                        Ok((b, devs))
+                        Ok((b, devs, protocol))
                     });
                     match result {
-                        Ok((b, devs)) => {
-                            let protocol = b.protocol();
+                        Ok((b, devs, protocol)) => {
                             publish_devices(&app, &core, devs);
                             set_status(&app, &core, ConnStatus::Connected { address: format!("{host}:{port}"), protocol });
                             active = Some(Active { kind: Kind::OpenRgb, backend: Box::new(b) });

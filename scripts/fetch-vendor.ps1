@@ -19,6 +19,9 @@ function Get-Verified($url, $sha, $out) {
 # --- PawnIO (signed upstream installer, shipped unmodified) ---
 Get-Verified $m.pawnio.url $m.pawnio.sha256 (Join-Path $vendor 'PawnIO_setup.exe')
 
+# --- USBPcap (signed upstream installer, shipped unmodified; used by learning mode) ---
+Get-Verified $m.usbpcap.url $m.usbpcap.sha256 (Join-Path $vendor 'USBPcapSetup.exe')
+
 # --- OpenRGB ---
 $zip = Join-Path $work 'openrgb.zip'
 Get-Verified $m.openrgb.url $m.openrgb.sha256 $zip
