@@ -84,15 +84,54 @@ pub struct Zone {
     /// Index of the first LED of this zone inside the device LED array.
     pub start: usize,
     pub leds_count: usize,
+    /// Allowed size range; `leds_min != leds_max` means the user has to tell
+    /// OpenRGB how many LEDs are attached (ARGB headers, fan hub channels).
+    #[serde(default)]
+    pub leds_min: usize,
+    #[serde(default)]
+    pub leds_max: usize,
     pub matrix: Option<Matrix>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+impl Zone {
+    pub fn resizable(&self) -> bool {
+        self.leds_max > self.leds_min
+    }
+}
+
+/// OpenRGB `mode` flags (RGBController.h).
+pub mod mode_flags {
+    pub const HAS_BRIGHTNESS: u32 = 1 << 4;
+    pub const MANUAL_SAVE: u32 = 1 << 8;
+    pub const AUTOMATIC_SAVE: u32 = 1 << 9;
+}
+
+/// OpenRGB `mode.color_mode` values.
+pub mod color_mode {
+    pub const NONE: u32 = 0;
+    pub const PER_LED: u32 = 1;
+    pub const MODE_SPECIFIC: u32 = 2;
+}
+
+/// A hardware mode exactly as OpenRGB describes it, so it can be sent back
+/// with `UpdateMode` / `SaveMode`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Mode {
     pub name: String,
     pub value: i32,
     pub flags: u32,
+    pub speed_min: u32,
+    pub speed_max: u32,
+    pub brightness_min: u32,
+    pub brightness_max: u32,
+    pub colors_min: u32,
+    pub colors_max: u32,
+    pub speed: u32,
+    pub brightness: u32,
+    pub direction: u32,
+    pub color_mode: u32,
+    pub colors: Vec<Rgb>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -225,8 +264,8 @@ mod tests {
             modes: vec![],
             active_mode: 0,
             zones: vec![
-                Zone { name: "a".into(), kind: ZoneKind::Linear, start: 0, leds_count: 3, matrix: None },
-                Zone { name: "b".into(), kind: ZoneKind::Single, start: 0, leds_count: 1, matrix: None },
+                Zone { name: "a".into(), kind: ZoneKind::Linear, start: 0, leds_count: 3, leds_min: 3, leds_max: 3, matrix: None },
+                Zone { name: "b".into(), kind: ZoneKind::Single, start: 0, leds_count: 1, leds_min: 1, leds_max: 1, matrix: None },
             ],
             led_count: 0,
             positions: vec![],

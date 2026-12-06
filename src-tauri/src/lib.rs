@@ -1,3 +1,4 @@
+mod ambilight;
 mod backend;
 mod commands;
 mod components;
@@ -215,6 +216,10 @@ pub fn run() {
             conflicts::get_conflicts,
             conflicts::scan_conflicts,
             conflicts::resolve_conflict,
+            commands::apply_boot_lighting,
+            commands::disable_boot_lighting,
+            commands::resize_zones,
+            commands::list_monitors,
             fans::fans_state,
             fans::fans_set_config,
             fans::fans_reset_all,

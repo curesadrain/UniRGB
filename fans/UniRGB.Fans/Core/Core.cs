@@ -49,6 +49,12 @@ namespace UniRGB.Fans.Core
         public Dictionary<string, Assignment> Assignments { get; set; } = new Dictionary<string, Assignment>();
         /// <summary>Optional friendly names keyed by control id.</summary>
         public Dictionary<string, string> Names { get; set; } = new Dictionary<string, string>();
+        /// <summary>
+        /// Fans per group on Lian Li UNI hubs, keyed by hub id. The hub only
+        /// reports RPM (and lights) the fans it was told about; L-Connect writes
+        /// this on every start, so without it the hub reads 0 rpm everywhere.
+        /// </summary>
+        public Dictionary<string, int[]> HubFans { get; set; } = new Dictionary<string, int[]>();
     }
 
     public static class CurveMath
@@ -178,6 +184,13 @@ namespace UniRGB.Fans.Core
             new byte[] { ReportId, 16, Register(f), (byte)((0x10 << ch) | (1 << ch)), 0, 0 };
 
         public static byte[] RpmPrimer() => new byte[] { ReportId, 80, 0 };
+
+        /// <summary>Families whose fan-quantity register is documented (L-Connect's setFanQuantity).</summary>
+        public static bool HasQuantity(UniFamily f) => f == UniFamily.SLI || f == UniFamily.SLV2 || f == UniFamily.ALV2;
+
+        /// <summary>{E0, 16, 96, group+1, n}: number of fans (0..4) chained on a group.</summary>
+        public static byte[] FanQuantity(int group, int fans) =>
+            new byte[] { ReportId, 16, 96, (byte)(group + 1), (byte)Math.Max(0, Math.Min(4, fans)), 0, 0 };
 
         public static int RpmOffset(UniFamily f) => f == UniFamily.SLV2 || f == UniFamily.ALV2 ? 2 : 1;
 

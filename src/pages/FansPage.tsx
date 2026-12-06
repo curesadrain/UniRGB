@@ -253,14 +253,17 @@ export function FansPage() {
   };
 
   if (error && !state) {
-    const missing = components.supported && components.fansSupported && !components.fansInstalled;
+    const missing =
+      components.supported && components.fansSupported && (!components.fansInstalled || !components.fansRunning);
     return (
       <div className="page">
         <PageHead />
         <section className="card section">
           <h2>Служба вентиляторов недоступна</h2>
           <div className="dim" style={{ fontSize: 13 }}>
-            {missing || components.fansOutdated
+            {components.fansInstalled && !components.fansRunning
+              ? "Служба UniRGB Fan Control установлена, но не запущена. Переустановка исправит её (одно подтверждение UAC)."
+              : missing || components.fansOutdated
               ? "Управлению вентиляторами нужны драйвер PawnIO и служба UniRGB Fan Control (одно подтверждение UAC)."
               : components.fansSupported
                 ? `Служба установлена, но не отвечает: ${error}`
@@ -269,7 +272,11 @@ export function FansPage() {
           {(missing || components.fansOutdated) && (
             <div className="row">
               <button type="button" className="btn primary" disabled={components.busy} onClick={installComponents}>
-                {components.busy ? "Установка…" : "Установить службу вентиляторов →"}
+                {components.busy
+                  ? "Установка…"
+                  : components.fansInstalled
+                    ? "Переустановить и запустить службу →"
+                    : "Установить службу вентиляторов →"}
               </button>
             </div>
           )}

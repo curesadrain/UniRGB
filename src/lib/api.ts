@@ -3,7 +3,23 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type Rgb = [number, number, number];
 
-export type EffectKind = "off" | "static" | "breathing" | "spectrum" | "wave" | "comet" | "gradient";
+export type EffectKind = "off" | "static" | "breathing" | "spectrum" | "wave" | "comet" | "gradient" | "ambilight";
+
+export type Corner = "bottomLeft" | "topLeft" | "topRight" | "bottomRight";
+
+export interface AmbilightCfg {
+  monitor: number;
+  start: Corner;
+  clockwise: boolean;
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  skip: number;
+  depth: number;
+  smoothing: number;
+  saturation: number;
+}
 
 export interface Effect {
   kind: EffectKind;
@@ -11,6 +27,31 @@ export interface Effect {
   speed: number;
   brightness: number;
   reverse: boolean;
+  /** Filled in by the backend with defaults when missing. */
+  ambilight?: AmbilightCfg;
+}
+
+export interface MonitorInfo {
+  index: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  primary: boolean;
+}
+
+export type BootOutcome =
+  | { result: "hardware"; mode: string }
+  | { result: "windows"; mode: string }
+  | { result: "failed"; error: string };
+
+export type BootDeviceReport = { id: string; name: string } & BootOutcome;
+
+export interface BootReport {
+  devices: BootDeviceReport[];
+  profileInstalled: boolean;
+  profileError: string | null;
 }
 
 export interface DeviceAssignment {
@@ -37,6 +78,8 @@ export interface Zone {
   kind: "single" | "linear" | "matrix";
   start: number;
   ledsCount: number;
+  ledsMin: number;
+  ledsMax: number;
   matrix: Matrix | null;
 }
 
@@ -66,6 +109,8 @@ export interface Settings {
   checkUpdatesOnStart: boolean;
   theme: "dark" | "light";
   fps: number;
+  bootColor: Rgb;
+  bootEnabled: boolean;
 }
 
 export interface Profile {
@@ -171,6 +216,7 @@ export interface FansConfig {
   curves: FanCurve[];
   assignments: Record<string, FanAssignment>;
   names: Record<string, string>;
+  hubFans?: Record<string, number[]>;
 }
 
 export interface FanControlInfo {
@@ -193,6 +239,7 @@ export interface FansState {
   curves: Record<string, number>;
   config: FansConfig;
   errors: string[];
+  hubs?: { key: string; name: string; groups: number; fans: number[] | null }[];
 }
 
 export type ConflictAction = "stop" | "disable" | "restore" | "uninstall";
@@ -291,6 +338,12 @@ export const api = {
     call<FansState>("fans_set_config", { config }, (w) => w.fansSetConfig(config)),
   fansResetAll: () => call<FansState>("fans_reset_all", undefined, (w) => w.fansResetAll()),
   fansRescan: () => call<FansState>("fans_rescan", undefined, (w) => w.fansState()),
+  applyBootLighting: (color: Rgb, save: boolean) =>
+    call<BootReport>("apply_boot_lighting", { color, save }, (w) => w.applyBootLighting(color, save)),
+  disableBootLighting: () => call<void>("disable_boot_lighting", undefined, (w) => w.disableBootLighting()),
+  resizeZones: (deviceId: string, sizes: { zone: string; size: number }[]) =>
+    call<void>("resize_zones", { deviceId, sizes }, (w) => w.resizeZones(deviceId, sizes)),
+  listMonitors: () => call<MonitorInfo[]>("list_monitors", undefined, (w) => w.listMonitors()),
   dragWindow: () => (isTauri() ? invoke<void>("drag_window") : Promise.resolve()),
   /** Tells the engine whether anyone is looking at the live preview. */
   setUiVisible: (visible: boolean) =>

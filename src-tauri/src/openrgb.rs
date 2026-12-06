@@ -21,12 +21,31 @@ pub const CLIENT_PROTOCOL: u32 = 3;
 pub mod pkt {
     pub const REQUEST_CONTROLLER_COUNT: u32 = 0;
     pub const REQUEST_CONTROLLER_DATA: u32 = 1;
+    pub const ACK: u32 = 10;
     pub const REQUEST_PROTOCOL_VERSION: u32 = 40;
     pub const SET_CLIENT_NAME: u32 = 50;
+    pub const SET_CLIENT_FLAGS: u32 = 52;
+    pub const SET_SERVER_FLAGS: u32 = 53;
     pub const DEVICE_LIST_UPDATED: u32 = 100;
+    pub const PROFILE_SAVE: u32 = 151;
+    pub const SETTINGS_MODIFY: u32 = 252;
+    pub const SETTINGS_SAVE: u32 = 254;
+    pub const RESIZE_ZONE: u32 = 1000;
     pub const UPDATE_LEDS: u32 = 1050;
     pub const SET_CUSTOM_MODE: u32 = 1100;
+    pub const UPDATE_MODE: u32 = 1101;
+    pub const SAVE_MODE: u32 = 1102;
 }
+
+/// Client flags of protocol 6 (OpenRGB 1.0+).
+mod client_flags {
+    pub const PROFILE_MANAGER: u32 = 1 << 2;
+    pub const SETTINGS_MANAGER: u32 = 1 << 4;
+    pub const REQUEST_LOCAL_CLIENT: u32 = 1 << 16;
+}
+const SERVER_FLAG_LOCAL_CLIENT: u32 = 1 << 16;
+/// Protocol that introduced ACKs, profiles and settings over the SDK.
+pub const MANAGEMENT_PROTOCOL: u32 = 6;
 
 fn io_err(e: std::io::Error) -> String {
     e.to_string()
@@ -101,26 +120,27 @@ pub fn parse_controller(index: u32, data: &[u8], proto: u32) -> Res<Device> {
     let active_mode = r.i32()?;
     let mut modes = Vec::with_capacity(num_modes as usize);
     for _ in 0..num_modes {
-        let name = r.string()?;
-        let value = r.i32()?;
-        let flags = r.u32()?;
-        let _speed_min = r.u32()?;
-        let _speed_max = r.u32()?;
+        let mut m = Mode { name: r.string()?, value: r.i32()?, flags: r.u32()?, ..Default::default() };
+        m.speed_min = r.u32()?;
+        m.speed_max = r.u32()?;
         if proto >= 3 {
-            let _brightness_min = r.u32()?;
-            let _brightness_max = r.u32()?;
+            m.brightness_min = r.u32()?;
+            m.brightness_max = r.u32()?;
         }
-        let _colors_min = r.u32()?;
-        let _colors_max = r.u32()?;
-        let _speed = r.u32()?;
+        m.colors_min = r.u32()?;
+        m.colors_max = r.u32()?;
+        m.speed = r.u32()?;
         if proto >= 3 {
-            let _brightness = r.u32()?;
+            m.brightness = r.u32()?;
         }
-        let _direction = r.u32()?;
-        let _color_mode = r.u32()?;
+        m.direction = r.u32()?;
+        m.color_mode = r.u32()?;
         let ncolors = r.u16()? as usize;
-        r.skip(ncolors * 4)?;
-        modes.push(Mode { name, value, flags });
+        for _ in 0..ncolors {
+            let c = r.take(4)?;
+            m.colors.push(Rgb(c[0], c[1], c[2]));
+        }
+        modes.push(m);
     }
 
     let num_zones = r.u16()?;
@@ -128,8 +148,8 @@ pub fn parse_controller(index: u32, data: &[u8], proto: u32) -> Res<Device> {
     for _ in 0..num_zones {
         let name = r.string()?;
         let kind = ZoneKind::from_raw(r.i32()?);
-        let _leds_min = r.u32()?;
-        let _leds_max = r.u32()?;
+        let leds_min = r.u32()? as usize;
+        let leds_max = r.u32()? as usize;
         let leds_count = r.u32()? as usize;
         let matrix_len = r.u16()? as usize;
         let mut matrix = None;
@@ -145,7 +165,7 @@ pub fn parse_controller(index: u32, data: &[u8], proto: u32) -> Res<Device> {
             }
             matrix = Some(Matrix { height, width, map });
         }
-        zones.push(Zone { name, kind, start: 0, leds_count, matrix });
+        zones.push(Zone { name, kind, start: 0, leds_count, leds_min, leds_max, matrix });
     }
 
     let num_leds = r.u16()? as usize;
@@ -201,6 +221,65 @@ pub fn build_update_leds(colors: &[Rgb]) -> Vec<u8> {
     d
 }
 
+fn put_string(d: &mut Vec<u8>, s: &str) {
+    let bytes = s.as_bytes();
+    d.extend_from_slice(&((bytes.len() + 1) as u16).to_le_bytes());
+    d.extend_from_slice(bytes);
+    d.push(0);
+}
+
+/// Payload of `UpdateMode` / `SaveMode`: size, mode index, mode description.
+pub fn build_mode_payload(mode_idx: u32, m: &Mode, proto: u32) -> Vec<u8> {
+    let mut d = Vec::with_capacity(96 + m.colors.len() * 4);
+    d.extend_from_slice(&0u32.to_le_bytes()); // size, patched below
+    d.extend_from_slice(&(mode_idx as i32).to_le_bytes());
+    put_string(&mut d, &m.name);
+    d.extend_from_slice(&m.value.to_le_bytes());
+    d.extend_from_slice(&m.flags.to_le_bytes());
+    d.extend_from_slice(&m.speed_min.to_le_bytes());
+    d.extend_from_slice(&m.speed_max.to_le_bytes());
+    if proto >= 3 {
+        d.extend_from_slice(&m.brightness_min.to_le_bytes());
+        d.extend_from_slice(&m.brightness_max.to_le_bytes());
+    }
+    d.extend_from_slice(&m.colors_min.to_le_bytes());
+    d.extend_from_slice(&m.colors_max.to_le_bytes());
+    d.extend_from_slice(&m.speed.to_le_bytes());
+    if proto >= 3 {
+        d.extend_from_slice(&m.brightness.to_le_bytes());
+    }
+    d.extend_from_slice(&m.direction.to_le_bytes());
+    d.extend_from_slice(&m.color_mode.to_le_bytes());
+    let n = m.colors.len().min(u16::MAX as usize);
+    d.extend_from_slice(&(n as u16).to_le_bytes());
+    for c in &m.colors[..n] {
+        d.extend_from_slice(&[c.0, c.1, c.2, 0]);
+    }
+    let size = d.len() as u32;
+    d[0..4].copy_from_slice(&size.to_le_bytes());
+    d
+}
+
+pub fn build_resize_zone(zone_idx: u32, new_size: u32) -> Vec<u8> {
+    let mut d = Vec::with_capacity(8);
+    d.extend_from_slice(&(zone_idx as i32).to_le_bytes());
+    d.extend_from_slice(&(new_size as i32).to_le_bytes());
+    d
+}
+
+/// Settings that make the OpenRGB service load `profile` when it starts
+/// (before anyone logs in) and right before it stops (shutdown/reboot).
+pub fn boot_profile_settings(profile: &str, enabled: bool) -> String {
+    let entry = serde_json::json!({ "enabled": enabled, "name": profile });
+    serde_json::json!({
+        "ProfileManager": {
+            "service_startup_profile": entry,
+            "service_shutdown_profile": entry,
+        }
+    })
+    .to_string()
+}
+
 // ---------------------------------------------------------------------------
 // Client
 // ---------------------------------------------------------------------------
@@ -215,6 +294,10 @@ pub struct OpenRgbClient {
 
 impl OpenRgbClient {
     pub fn connect(host: &str, port: u16, client_name: &str) -> Res<Self> {
+        Self::connect_with(host, port, client_name, CLIENT_PROTOCOL)
+    }
+
+    pub fn connect_with(host: &str, port: u16, client_name: &str, want_protocol: u32) -> Res<Self> {
         let addr = (host, port)
             .to_socket_addrs()
             .map_err(io_err)?
@@ -227,12 +310,12 @@ impl OpenRgbClient {
 
         // Old servers (protocol 0) silently ignore this request, hence the short timeout.
         c.stream.set_read_timeout(Some(Duration::from_millis(1500))).map_err(io_err)?;
-        c.send(0, pkt::REQUEST_PROTOCOL_VERSION, &CLIENT_PROTOCOL.to_le_bytes())?;
+        c.send(0, pkt::REQUEST_PROTOCOL_VERSION, &want_protocol.to_le_bytes())?;
         c.server_protocol = match c.recv_expect(pkt::REQUEST_PROTOCOL_VERSION) {
             Ok(d) if d.len() >= 4 => u32::from_le_bytes([d[0], d[1], d[2], d[3]]),
             _ => 0,
         };
-        c.protocol = c.server_protocol.min(CLIENT_PROTOCOL);
+        c.protocol = c.server_protocol.min(want_protocol);
         c.stream.set_read_timeout(Some(Duration::from_secs(5))).map_err(io_err)?;
 
         let mut name = client_name.as_bytes().to_vec();
@@ -305,6 +388,79 @@ impl OpenRgbClient {
 
     pub fn update_leds(&mut self, index: u32, colors: &[Rgb]) -> Res<()> {
         self.send(index, pkt::UPDATE_LEDS, &build_update_leds(colors))
+    }
+
+    /// Activates a hardware mode with the given parameters.
+    pub fn update_mode(&mut self, index: u32, mode_idx: u32, m: &Mode) -> Res<()> {
+        self.send(index, pkt::UPDATE_MODE, &build_mode_payload(mode_idx, m, self.protocol))
+    }
+
+    /// Like `update_mode`, then asks the controller to store it in its own
+    /// memory (only meaningful for modes flagged `MANUAL_SAVE`).
+    pub fn save_mode(&mut self, index: u32, mode_idx: u32, m: &Mode) -> Res<()> {
+        self.send(index, pkt::SAVE_MODE, &build_mode_payload(mode_idx, m, self.protocol))
+    }
+
+    /// Tells OpenRGB how many LEDs are attached to a resizable zone. OpenRGB
+    /// stores it in its own configuration.
+    pub fn resize_zone(&mut self, index: u32, zone_idx: u32, size: u32) -> Res<()> {
+        self.send(index, pkt::RESIZE_ZONE, &build_resize_zone(zone_idx, size))
+    }
+
+    // --- protocol 6 management (profiles/settings) --------------------------
+
+    /// Waits for the ACK of `pkt_id` (protocol 6) and checks its status.
+    fn ack(&mut self, pkt_id: u32) -> Res<()> {
+        loop {
+            let d = self.recv_expect(pkt::ACK)?;
+            if d.len() >= 8 {
+                let acked = u32::from_le_bytes([d[0], d[1], d[2], d[3]]);
+                let status = u32::from_le_bytes([d[4], d[5], d[6], d[7]]);
+                if acked == pkt_id {
+                    return match status {
+                        0 => Ok(()),
+                        2 => Err("OpenRGB: команда не поддерживается".into()),
+                        3 => Err("OpenRGB: нет прав (нужно локальное подключение)".into()),
+                        s => Err(format!("OpenRGB: ошибка {s}")),
+                    };
+                }
+            }
+        }
+    }
+
+    /// Asks to be treated as the local client, which OpenRGB requires for
+    /// profile and settings management.
+    pub fn become_local_client(&mut self) -> Res<()> {
+        if self.protocol < MANAGEMENT_PROTOCOL {
+            return Err(format!(
+                "OpenRGB слишком старый (протокол {}), нужен 1.0 или новее",
+                self.server_protocol
+            ));
+        }
+        let flags = client_flags::PROFILE_MANAGER | client_flags::SETTINGS_MANAGER | client_flags::REQUEST_LOCAL_CLIENT;
+        self.send(0, pkt::SET_CLIENT_FLAGS, &flags.to_le_bytes())?;
+        let d = self.recv_expect(pkt::SET_SERVER_FLAGS)?;
+        let server = Reader::new(&d).u32()?;
+        if server & SERVER_FLAG_LOCAL_CLIENT == 0 {
+            return Err("OpenRGB не разрешил управление профилями (подключение не локальное)".into());
+        }
+        Ok(())
+    }
+
+    pub fn save_profile(&mut self, name: &str) -> Res<()> {
+        let mut d = name.as_bytes().to_vec();
+        d.push(0);
+        self.send(0, pkt::PROFILE_SAVE, &d)?;
+        self.ack(pkt::PROFILE_SAVE)
+    }
+
+    pub fn modify_settings(&mut self, json: &str) -> Res<()> {
+        let mut d = json.as_bytes().to_vec();
+        d.push(0);
+        self.send(0, pkt::SETTINGS_MODIFY, &d)?;
+        self.ack(pkt::SETTINGS_MODIFY)?;
+        self.send(0, pkt::SETTINGS_SAVE, &[])?;
+        self.ack(pkt::SETTINGS_SAVE)
     }
 
     /// Drains pending server notifications without blocking.
@@ -439,6 +595,81 @@ pub(crate) mod tests {
         assert_eq!(d.zones[1].matrix.as_ref().unwrap().map.len(), 4);
         // matrix LED 2 sits in column 1 → position 1.0
         assert_eq!(d.positions[4 + 2], 1.0);
+    }
+
+    #[test]
+    fn mode_payload_roundtrip() {
+        let m = Mode {
+            name: "Static".into(),
+            value: 7,
+            flags: 0x130,
+            speed_min: 1,
+            speed_max: 2,
+            brightness_min: 0,
+            brightness_max: 100,
+            colors_min: 1,
+            colors_max: 1,
+            speed: 1,
+            brightness: 100,
+            direction: 0,
+            color_mode: 2,
+            colors: vec![Rgb(10, 20, 30)],
+        };
+        let d = build_mode_payload(3, &m, 3);
+        assert_eq!(u32::from_le_bytes(d[0..4].try_into().unwrap()) as usize, d.len());
+        assert_eq!(i32::from_le_bytes(d[4..8].try_into().unwrap()), 3);
+        // Parse it back with the same reader the controller parser uses.
+        let mut r = Reader::new(&d[8..]);
+        assert_eq!(r.string().unwrap(), "Static");
+        assert_eq!(r.i32().unwrap(), 7);
+        assert_eq!(r.u32().unwrap(), 0x130);
+        for want in [1, 2, 0, 100, 1, 1, 1, 100, 0, 2] {
+            assert_eq!(r.u32().unwrap(), want);
+        }
+        assert_eq!(r.u16().unwrap(), 1);
+        assert_eq!(r.take(4).unwrap(), &[10, 20, 30, 0]);
+        assert!(r.take(1).is_err());
+        assert_eq!(build_resize_zone(2, 48), vec![2, 0, 0, 0, 48, 0, 0, 0]);
+        let v: serde_json::Value = serde_json::from_str(&boot_profile_settings("UniRGB Boot", true)).unwrap();
+        assert_eq!(v["ProfileManager"]["service_startup_profile"]["name"], "UniRGB Boot");
+        assert_eq!(v["ProfileManager"]["service_shutdown_profile"]["enabled"], true);
+    }
+
+    #[test]
+    fn management_handshake() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let ack = |s: &mut TcpStream, id: u32, status: u32| {
+                let mut d = id.to_le_bytes().to_vec();
+                d.extend_from_slice(&status.to_le_bytes());
+                s.write_all(&build_packet(0, pkt::ACK, &d)).unwrap();
+            };
+            let (_, id, d) = read_pkt(&mut s);
+            assert_eq!((id, u32::from_le_bytes(d[..4].try_into().unwrap())), (pkt::REQUEST_PROTOCOL_VERSION, 6));
+            s.write_all(&build_packet(0, pkt::REQUEST_PROTOCOL_VERSION, &6u32.to_le_bytes())).unwrap();
+            ack(&mut s, pkt::REQUEST_PROTOCOL_VERSION, 0);
+            let (_, id, _) = read_pkt(&mut s);
+            assert_eq!(id, pkt::SET_CLIENT_NAME);
+            let (_, id, d) = read_pkt(&mut s);
+            assert_eq!(id, pkt::SET_CLIENT_FLAGS);
+            assert_ne!(u32::from_le_bytes(d[..4].try_into().unwrap()) & (1 << 16), 0);
+            ack(&mut s, pkt::SET_CLIENT_NAME, 0);
+            s.write_all(&build_packet(0, pkt::SET_SERVER_FLAGS, &0x1007fu32.to_le_bytes())).unwrap();
+            let (_, id, d) = read_pkt(&mut s);
+            assert_eq!((id, d.as_slice()), (pkt::PROFILE_SAVE, &b"Boot\0"[..]));
+            ack(&mut s, pkt::PROFILE_SAVE, 0);
+            let (_, id, _) = read_pkt(&mut s);
+            assert_eq!(id, pkt::SETTINGS_MODIFY);
+            ack(&mut s, pkt::SETTINGS_MODIFY, 3);
+        });
+        let mut c = OpenRgbClient::connect_with("127.0.0.1", port, "t", MANAGEMENT_PROTOCOL).unwrap();
+        assert_eq!(c.protocol, 6);
+        c.become_local_client().unwrap();
+        c.save_profile("Boot").unwrap();
+        assert!(c.modify_settings("{}").unwrap_err().contains("нет прав"));
+        server.join().unwrap();
     }
 
     fn read_pkt(s: &mut TcpStream) -> (u32, u32, Vec<u8>) {

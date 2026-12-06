@@ -86,6 +86,14 @@ export function EffectIcon({ kind }: { kind: EffectKind }) {
           <circle cx="11" cy="11" r="6" fill="currentColor" stroke="none" />
         </svg>
       );
+    case "ambilight":
+      return (
+        <svg {...s}>
+          <rect x="5" y="6" width="12" height="8" rx="1.5" />
+          <line x1="9" y1="17.5" x2="13" y2="17.5" />
+          <path d="M2.5 5v10M19.5 5v10M5 3h12" strokeOpacity="0.5" strokeDasharray="1.5 2" />
+        </svg>
+      );
     case "breathing":
       return (
         <svg {...s}>

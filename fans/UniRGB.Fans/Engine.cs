@@ -88,6 +88,7 @@ namespace UniRGB.Fans
                 catch (Exception e) { Error("lhm", "LibreHardwareMonitor: " + e.Message); }
                 list.AddRange(UsbDrivers.DiscoverAll());
                 _providers = list;
+                ApplyHubFans();
                 Log.Write("providers: " + string.Join(", ", list.Select(p => $"{p.Name} ({p.Controls.Count} ctl)")));
             }
         }
@@ -192,6 +193,8 @@ namespace UniRGB.Fans
                     curves = _curveState.ToDictionary(k => k.Key, k => k.Value.duty),
                     config = _config,
                     errors = _errors.Values.ToList(),
+                    hubs = _providers.OfType<IHubProvider>().Where(h => h.Groups > 0)
+                        .Select(h => new { key = h.HubKey, name = h.Name, groups = h.Groups, fans = h.Fans }).ToList(),
                 };
             }
         }
@@ -206,9 +209,30 @@ namespace UniRGB.Fans
             }
             lock (_gate)
             {
+                bool hubsChanged = !SameHubFans(_config.HubFans, cfg.HubFans);
                 _config = cfg;
+                if (hubsChanged) ApplyHubFans();
                 foreach (var id in _curveState.Keys.Where(k => !cfg.Curves.Any(c => c.Id == k)).ToList()) _curveState.Remove(id);
                 SaveConfig(cfg);
+            }
+        }
+
+        static bool SameHubFans(Dictionary<string, int[]> a, Dictionary<string, int[]> b)
+        {
+            a = a ?? new Dictionary<string, int[]>();
+            b = b ?? new Dictionary<string, int[]>();
+            return a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var v) && v != null && kv.Value != null && v.SequenceEqual(kv.Value));
+        }
+
+        /// <summary>Writes configured fan counts. Hubs without an entry are left untouched.</summary>
+        void ApplyHubFans()
+        {
+            if (_readOnly || _config.HubFans == null) return;
+            foreach (var hub in _providers.OfType<IHubProvider>())
+            {
+                if (!_config.HubFans.TryGetValue(hub.HubKey, out var fans)) continue;
+                try { hub.ApplyFans(fans); }
+                catch (Exception e) { Error(hub.Name, "fan count: " + e.Message); }
             }
         }
 

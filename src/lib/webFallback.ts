@@ -1,4 +1,7 @@
 import type {
+  AmbilightCfg,
+  BootReport,
+  MonitorInfo,
   FansConfig,
   FansState,
   ComponentsInfo,
@@ -19,7 +22,7 @@ import type {
   Zone,
 } from "./api";
 import { hsvToRgb } from "./color";
-import { DEFAULT_EFFECT } from "./defaults";
+import { DEFAULT_AMBILIGHT, DEFAULT_EFFECT } from "./defaults";
 
 type Listener = (payload: unknown) => void;
 
@@ -29,15 +32,20 @@ function emit(event: string, payload: unknown) {
   listeners.get(event)?.forEach((cb) => cb(payload));
 }
 
-function linear(name: string, ledsCount: number, start: number): Zone {
+function linear(name: string, ledsCount: number, start: number, min = ledsCount, max = ledsCount): Zone {
   return {
     name,
     kind: ledsCount === 1 ? "single" : "linear",
     start,
     ledsCount,
+    ledsMin: min,
+    ledsMax: max,
     matrix: null,
   };
 }
+
+/** Sizes of resizable demo zones ("device|zone" → LEDs), changed via resizeZones. */
+const demoSizes: Record<string, number> = {};
 
 function keyboardZone(): Zone {
   const rows = [13, 17, 17, 16, 15, 11];
@@ -57,12 +65,19 @@ function keyboardZone(): Zone {
     kind: "matrix",
     start: 0,
     ledsCount: led,
+    ledsMin: led,
+    ledsMax: led,
     matrix: { height, width, map },
   };
 }
 
 function makeDemoDevices(): Array<Device & { positions: number[] }> {
-  const specs: Array<{ kind: string; name: string; vendor: string; zones: Array<[string, number]> | Zone[] }> = [
+  const specs: Array<{
+    kind: string;
+    name: string;
+    vendor: string;
+    zones: Array<[string, number] | [string, number, number, number]> | Zone[];
+  }> = [
     {
       kind: "motherboard",
       name: "ROG STRIX X670E-E",
@@ -70,7 +85,26 @@ function makeDemoDevices(): Array<Device & { positions: number[] }> {
       zones: [
         ["Aura Mainboard", 6],
         ["Addressable Header 1", 24],
+        ["Addressable Header 2", 0, 0, 120],
       ],
+    },
+    {
+      kind: "cooler",
+      name: "Lian Li Uni Hub - SL Infinity",
+      vendor: "Lian Li",
+      zones: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => [`Channel ${i}`, 0, 0, 96] as [string, number, number, number]),
+    },
+    {
+      kind: "cooler",
+      name: "Lian Li GAII Trinity",
+      vendor: "Lian Li",
+      zones: [["GAII Trinity", 2]],
+    },
+    {
+      kind: "ledstrip",
+      name: "Robobloq Monitor Light Strip",
+      vendor: "Robobloq",
+      zones: [["Light Strip", 75]],
     },
     {
       kind: "gpu",
@@ -127,8 +161,10 @@ function makeDemoDevices(): Array<Device & { positions: number[] }> {
     let start = 0;
     const zones: Zone[] = s.zones.map((z) => {
       if (Array.isArray(z)) {
-        const zone = linear(z[0], z[1], start);
-        start += z[1];
+        const resizable = z.length === 4;
+        const n = resizable ? (demoSizes[`${s.name}|${z[0]}`] ?? z[1]) : z[1];
+        const zone = resizable ? linear(z[0], n, start, z[2], z[3]) : linear(z[0], n, start);
+        start += n;
         return zone;
       }
       const zone = { ...z, start };
@@ -202,6 +238,8 @@ function renderZone(effect: Effect, t: number, positions: number[], offset: numb
   const out: Rgb[] = new Array(positions.length);
 
   switch (effect.kind) {
+    case "ambilight":
+      return renderAmbilight(effect, t, positions.length);
     case "off":
       return out.fill([0, 0, 0]);
     case "static":
@@ -246,6 +284,57 @@ function renderZone(effect: Effect, t: number, positions: number[], offset: numb
   }
 }
 
+/** Same strip layout as `ambilight.rs`: region per LED, `null` when off-screen. */
+function ambiLayout(cfg: AmbilightCfg, n: number): Array<[number, number, number, number] | null> {
+  let { top: t, right: r, bottom: b, left: l } = cfg;
+  if (t + r + b + l === 0) {
+    const usable = Math.max(0, n - cfg.skip);
+    const side = Math.round(usable / (2 + 16 / 9));
+    l = side;
+    r = side;
+    t = Math.max(0, usable - 2 * side);
+    b = 0;
+  }
+  const counts: Record<string, number> = { top: t, right: r, bottom: b, left: l };
+  const cw = ["top", "right", "bottom", "left"];
+  const first = { topLeft: 0, topRight: 1, bottomRight: 2, bottomLeft: 3 }[cfg.start];
+  const d = Math.max(0.02, Math.min(0.5, cfg.depth));
+  const ring: Array<[number, number, number, number]> = [];
+  for (let i = 0; i < 4; i++) {
+    const side = cw[(first + i) % 4];
+    const k = counts[side];
+    for (let j = 0; j < k; j++) {
+      const a0 = j / k;
+      const a1 = (j + 1) / k;
+      ring.push(
+        side === "top"
+          ? [a0, 0, a1, d]
+          : side === "right"
+            ? [1 - d, a0, 1, a1]
+            : side === "bottom"
+              ? [1 - a1, 1 - d, 1 - a0, 1]
+              : [0, 1 - a1, d, 1 - a0]
+      );
+    }
+  }
+  if (!cfg.clockwise) ring.reverse();
+  const out: Array<[number, number, number, number] | null> = new Array(Math.min(cfg.skip, n)).fill(null);
+  out.push(...ring);
+  while (out.length < n) out.push(null);
+  return out.slice(0, n);
+}
+
+/** Fake "screen" for the browser demo: hue sweeps horizontally, darker at the bottom. */
+function fakeScreen(x: number, y: number, t: number): Rgb {
+  return hsvToRgb(mod1(x * 0.8 + t * 0.05), 0.9, 1 - y * 0.6);
+}
+
+function renderAmbilight(effect: Effect, t: number, n: number): Rgb[] {
+  const cfg = { ...DEFAULT_AMBILIGHT, ...effect.ambilight };
+  const b = Math.max(0, Math.min(1, effect.brightness));
+  return ambiLayout(cfg, n).map((r) => (r ? scale(fakeScreen((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, t), b) : [0, 0, 0]));
+}
+
 function loadJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -255,7 +344,7 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
-const demoDevices = makeDemoDevices();
+let demoDevices = makeDemoDevices();
 
 let settings: Settings = loadJson<Settings>("unirgb.settings", {
   host: "127.0.0.1",
@@ -267,6 +356,8 @@ let settings: Settings = loadJson<Settings>("unirgb.settings", {
   checkUpdatesOnStart: true,
   theme: "dark",
   fps: 30,
+  bootColor: [255, 255, 255],
+  bootEnabled: false,
 });
 
 let lighting: LightingState = loadJson<LightingState>("unirgb.lighting", {
@@ -353,6 +444,12 @@ function startLoop() {
             span = z.ledsCount / devTotal;
           }
           const rendered = renderZone(eff, t, pos, offset, span);
+          if (!lighting.sync && z.ledsCount <= 16 && assign) {
+            for (let i = 0; i < rendered.length; i++) {
+              const own = assign.zones[`${z.name}#${i}`];
+              if (own) rendered[i] = renderZone(own, t, [pos[i] ?? 0.5], 0, 1)[0];
+            }
+          }
           for (let i = 0; i < rendered.length; i++) {
             colors[z.start + i] = scale(rendered[i], lighting.masterBrightness);
           }
@@ -428,6 +525,34 @@ function fansDemo(): FansState {
 }
 
 export const webApi = {
+  async applyBootLighting(color: Rgb, _save: boolean): Promise<BootReport> {
+    await new Promise((r) => setTimeout(r, 600));
+    settings = { ...settings, bootColor: color, bootEnabled: true };
+    emit("settings", settings);
+    return {
+      devices: activeDevices().map((d) =>
+        d.kind === "motherboard" || d.kind === "gpu"
+          ? { id: d.id, name: d.name, result: "hardware" as const, mode: "Static" }
+          : { id: d.id, name: d.name, result: "windows" as const, mode: d.kind === "cooler" ? "Direct" : "Static" }
+      ),
+      profileInstalled: true,
+      profileError: null,
+    };
+  },
+  async disableBootLighting(): Promise<void> {
+    settings = { ...settings, bootEnabled: false };
+    emit("settings", settings);
+  },
+  async resizeZones(deviceId: string, sizes: { zone: string; size: number }[]): Promise<void> {
+    const dev = demoDevices.find((d) => d.id === deviceId);
+    if (!dev) throw new Error("Устройство не найдено");
+    for (const { zone, size } of sizes) demoSizes[`${dev.name}|${zone}`] = size;
+    demoDevices = makeDemoDevices();
+    emit("devices", activeDevices());
+  },
+  async listMonitors(): Promise<MonitorInfo[]> {
+    return [{ index: 0, name: "DISPLAY1", x: 0, y: 0, width: 2560, height: 1440, primary: true }];
+  },
   async fansState(): Promise<FansState> {
     return fansDemo();
   },

@@ -9,10 +9,12 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
 
-use crate::backend::{Backend, DemoBackend, OpenRgbBackend};
-use crate::effects::{self, Effect};
+use crate::ambilight::{self, Grabber, Screen};
+use crate::backend::{Backend, BootDeviceReport, DemoBackend, OpenRgbBackend};
+use crate::effects::{self, Effect, EffectKind};
 use crate::model::{Device, Rgb};
-use crate::state::{ConnStatus, Core, LightingState};
+use crate::openrgb::{self, OpenRgbClient};
+use crate::state::{BootReport, ConnStatus, Core, EngineJob, LightingState};
 
 const RETRY_EVERY: Duration = Duration::from_secs(3);
 /// Re-send unchanged frames this often (devices may reset on their own).
@@ -30,6 +32,63 @@ struct Active {
     backend: Box<dyn Backend>,
 }
 
+/// Small zones (AIO pump heads, logos) can have an effect per LED, stored as
+/// a zone override named `"<zone>#<led>"`.
+pub const PER_LED_MAX: usize = 16;
+
+pub fn led_key(zone: &str, led: usize) -> String {
+    format!("{zone}#{led}")
+}
+
+/// Per-frame inputs that are not part of the lighting state.
+pub struct RenderCtx<'a> {
+    /// Latest screen grab per monitor index (Ambilight).
+    pub screens: &'a HashMap<u32, Arc<Screen>>,
+    /// Smoothed Ambilight colors, keyed by device id + zone start.
+    pub ambi: &'a mut HashMap<String, Vec<[f32; 3]>>,
+}
+
+fn render_effect(
+    effect: &Effect,
+    t: f64,
+    positions: &[f32],
+    offset: f32,
+    span: f32,
+    out: &mut [Rgb],
+    key: String,
+    ctx: &mut RenderCtx<'_>,
+) {
+    if effect.kind == EffectKind::Ambilight {
+        let screen = ctx.screens.get(&effect.ambilight.monitor).map(|s| s.as_ref());
+        let prev = ctx.ambi.entry(key).or_default();
+        ambilight::render(&effect.ambilight, screen, effect.brightness, prev, out);
+    } else {
+        effects::render(effect, t, positions, offset, span, out);
+    }
+}
+
+/// Monitors any effect in `lighting` needs grabbed this frame.
+pub fn ambilight_monitors(lighting: &LightingState) -> Vec<u32> {
+    if !lighting.power {
+        return Vec::new();
+    }
+    let mut out: Vec<u32> = Vec::new();
+    let mut add = |e: &Effect| {
+        if e.kind == EffectKind::Ambilight && !out.contains(&e.ambilight.monitor) {
+            out.push(e.ambilight.monitor);
+        }
+    };
+    if lighting.sync {
+        add(&lighting.sync_effect);
+    } else {
+        for a in lighting.devices.values() {
+            add(&a.effect);
+            a.zones.values().for_each(&mut add);
+        }
+    }
+    out
+}
+
 /// Renders a full device frame for the current lighting state.
 pub fn render_device(
     dev: &Device,
@@ -38,6 +97,7 @@ pub fn render_device(
     global_start: usize,
     global_total: usize,
     out: &mut Vec<Rgb>,
+    ctx: &mut RenderCtx<'_>,
 ) {
     out.clear();
     out.resize(dev.led_count, Rgb::BLACK);
@@ -71,7 +131,22 @@ pub fn render_device(
             )
         };
         let positions = dev.positions.get(zone.start..end).unwrap_or(&[]);
-        effects::render(effect, t, positions, offset, span, &mut out[zone.start..end]);
+        let key = format!("{}#{}", dev.id, zone.start);
+        render_effect(effect, t, positions, offset, span, &mut out[zone.start..end], key, ctx);
+
+        // Per-LED overrides of small zones.
+        if !lighting.sync && n <= PER_LED_MAX {
+            if let Some(a) = assignment {
+                for i in 0..(end - zone.start) {
+                    if let Some(e) = a.zones.get(&led_key(&zone.name, i)) {
+                        let p = positions.get(i..i + 1).unwrap_or(&[]);
+                        let key = format!("{}#{}#{}", dev.id, zone.start, i);
+                        let at = zone.start + i;
+                        render_effect(e, t, p, 0.0, 1.0, &mut out[at..at + 1], key, ctx);
+                    }
+                }
+            }
+        }
     }
 
     let mb = lighting.master_brightness.clamp(0.0, 1.0);
@@ -117,6 +192,110 @@ fn publish_devices(app: &AppHandle, core: &Core, devices: Vec<Device>) {
     core.lock().devices = devices;
 }
 
+/// Installs the power-on profile in OpenRGB (protocol 6 management link).
+fn install_boot_profile(host: &str, port: u16, enabled: bool, save_profile: bool) -> Result<(), String> {
+    let mut c = OpenRgbClient::connect_with(host, port, "UniRGB (boot)", openrgb::MANAGEMENT_PROTOCOL)?;
+    c.become_local_client()?;
+    if save_profile {
+        c.save_profile(crate::state::BOOT_PROFILE)?;
+    }
+    c.modify_settings(&openrgb::boot_profile_settings(crate::state::BOOT_PROFILE, enabled))
+}
+
+fn refresh_devices(app: &AppHandle, core: &Core, a: &mut Active) -> Result<(), String> {
+    let devs = a.backend.devices()?;
+    for d in &devs {
+        let _ = a.backend.prepare(d);
+    }
+    publish_devices(app, core, devs);
+    Ok(())
+}
+
+fn set_boot_settings(app: &AppHandle, core: &Core, color: Option<Rgb>, enabled: bool) {
+    let settings = {
+        let mut g = core.lock();
+        if let Some(c) = color {
+            g.settings.boot_color = c;
+        }
+        g.settings.boot_enabled = enabled;
+        g.settings.clone()
+    };
+    let _ = core.save_settings(&settings);
+    let _ = app.emit("settings", &settings);
+}
+
+/// Runs jobs that need the hardware connection.
+fn run_jobs(app: &AppHandle, core: &Core, active: &mut Option<Active>, jobs: Vec<EngineJob>, host: &str, port: u16) {
+    for job in jobs {
+        let Some(a) = active.as_mut() else {
+            let msg = "Нет подключения к OpenRGB".to_string();
+            match job {
+                EngineJob::Boot { reply, .. } => drop(reply.send(Err(msg))),
+                EngineJob::BootDisable { reply } => drop(reply.send(Err(msg))),
+                EngineJob::Resize { reply, .. } => drop(reply.send(Err(msg))),
+            }
+            continue;
+        };
+        match job {
+            EngineJob::Boot { color, save, reply } => {
+                let devices = core.lock().devices.clone();
+                let mut reports = Vec::with_capacity(devices.len());
+                for dev in &devices {
+                    let outcome = a.backend.apply_boot(dev, color, save);
+                    reports.push(BootDeviceReport { id: dev.id.clone(), name: dev.name.clone(), outcome });
+                }
+                // Snapshot the static state as the OpenRGB boot profile while
+                // the devices still show it.
+                let profile = if a.kind == Kind::OpenRgb {
+                    install_boot_profile(host, port, true, true)
+                } else {
+                    Err("демо-режим".to_string())
+                };
+                for dev in &devices {
+                    let _ = a.backend.prepare(dev);
+                }
+                set_boot_settings(app, core, Some(color), profile.is_ok());
+                let _ = reply.send(Ok(BootReport {
+                    devices: reports,
+                    profile_installed: profile.is_ok(),
+                    profile_error: profile.err(),
+                }));
+            }
+            EngineJob::BootDisable { reply } => {
+                let r = if a.kind == Kind::OpenRgb {
+                    install_boot_profile(host, port, false, false)
+                } else {
+                    Ok(())
+                };
+                if r.is_ok() {
+                    set_boot_settings(app, core, None, false);
+                }
+                let _ = reply.send(r);
+            }
+            EngineJob::Resize { device_id, sizes, reply } => {
+                let dev = core.lock().devices.iter().find(|d| d.id == device_id).cloned();
+                let r = (|| -> Result<(), String> {
+                    let dev = dev.ok_or("Устройство не найдено")?;
+                    for (zone, size) in &sizes {
+                        let zi = dev.zones.iter().position(|z| &z.name == zone).ok_or(format!("Нет зоны «{zone}»"))?;
+                        let z = &dev.zones[zi];
+                        if !z.resizable() {
+                            return Err(format!("Размер зоны «{zone}» не настраивается"));
+                        }
+                        let size = (*size as usize).clamp(z.leds_min, z.leds_max) as u32;
+                        a.backend.resize_zone(dev.index, zi as u32, size)?;
+                        thread::sleep(Duration::from_millis(80));
+                    }
+                    Ok(())
+                })();
+                // The LED layout changed: re-read everything.
+                let refreshed = refresh_devices(app, core, a);
+                let _ = reply.send(r.and(refreshed));
+            }
+        }
+    }
+}
+
 fn run(app: AppHandle, core: Arc<Core>) {
     let started = Instant::now();
     let mut active: Option<Active> = None;
@@ -124,6 +303,8 @@ fn run(app: AppHandle, core: Arc<Core>) {
     let mut last_sent: HashMap<String, (Vec<Rgb>, Instant)> = HashMap::new();
     let mut frame_no: u64 = 0;
     let mut buf: Vec<Rgb> = Vec::new();
+    let grabber = Grabber::new();
+    let mut ambi: HashMap<String, Vec<[f32; 3]>> = HashMap::new();
 
     loop {
         let tick_start = Instant::now();
@@ -183,6 +364,24 @@ fn run(app: AppHandle, core: Arc<Core>) {
             }
         }
 
+        // --- jobs (power-on color, zone sizes) -------------------------------------
+        let jobs = std::mem::take(&mut core.lock().jobs);
+        if !jobs.is_empty() {
+            run_jobs(&app, &core, &mut active, jobs, &host, port);
+            last_sent.clear();
+            ambi.clear();
+        }
+
+        // --- Ambilight screen grabs ---------------------------------------------------
+        let wanted = ambilight_monitors(&core.lock().lighting);
+        let mut screens: HashMap<u32, Arc<Screen>> = HashMap::new();
+        for m in &wanted {
+            if let Some(f) = grabber.frame(*m) {
+                screens.insert(*m, f);
+            }
+        }
+        grabber.want(wanted);
+
         // --- rendering -------------------------------------------------------------
         let mut failure: Option<String> = None;
         if let Some(a) = active.as_mut() {
@@ -216,8 +415,9 @@ fn run(app: AppHandle, core: Arc<Core>) {
                     let g = core.lock();
                     let total: usize = g.devices.iter().map(|d| d.led_count).sum();
                     let mut start = 0usize;
+                    let mut ctx = RenderCtx { screens: &screens, ambi: &mut ambi };
                     for dev in &g.devices {
-                        render_device(dev, &g.lighting, t, start, total, &mut buf);
+                        render_device(dev, &g.lighting, t, start, total, &mut buf, &mut ctx);
                         start += dev.led_count;
                         if emit_preview {
                             preview.insert(dev.id.clone(), hex(&buf));
@@ -294,16 +494,40 @@ mod tests {
             dev.zones[1].name.clone(),
             Effect { kind: EffectKind::Static, colors: vec![Rgb(9, 9, 9)], ..Default::default() },
         );
+        // Per-LED override of LED 2 in zone 0.
+        a.zones.insert(
+            led_key(&dev.zones[0].name, 2),
+            Effect { kind: EffectKind::Static, colors: vec![Rgb(7, 7, 7)], ..Default::default() },
+        );
         l.devices.insert(dev.id.clone(), a);
+        let screens = HashMap::new();
+        let mut ambi = HashMap::new();
+        let mut ctx = RenderCtx { screens: &screens, ambi: &mut ambi };
         let mut out = Vec::new();
-        render_device(dev, &l, 0.0, 0, dev.led_count, &mut out);
+        render_device(dev, &l, 0.0, 0, dev.led_count, &mut out, &mut ctx);
         assert_eq!(out.len(), dev.led_count);
         assert_eq!(out[0], Rgb(1, 2, 3));
+        assert_eq!(out[2], Rgb(7, 7, 7));
+        assert_eq!(out[3], Rgb(1, 2, 3));
         assert_eq!(out[dev.zones[1].start], Rgb(9, 9, 9));
 
         l.power = false;
-        render_device(dev, &l, 0.0, 0, dev.led_count, &mut out);
+        render_device(dev, &l, 0.0, 0, dev.led_count, &mut out, &mut ctx);
         assert!(out.iter().all(|c| *c == Rgb::BLACK));
+    }
+
+    #[test]
+    fn ambilight_monitor_collection() {
+        let mut l = LightingState { sync: false, ..Default::default() };
+        assert!(ambilight_monitors(&l).is_empty());
+        let mut e = Effect { kind: EffectKind::Ambilight, ..Default::default() };
+        e.ambilight.monitor = 1;
+        let mut a = DeviceAssignment::default();
+        a.zones.insert("Strip".into(), e);
+        l.devices.insert("x".into(), a);
+        assert_eq!(ambilight_monitors(&l), vec![1]);
+        l.power = false;
+        assert!(ambilight_monitors(&l).is_empty());
     }
 
     #[test]

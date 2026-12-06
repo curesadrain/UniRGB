@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -12,8 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::components::ComponentsInfo;
 use crate::conflicts::ConflictsState;
+use crate::backend::BootDeviceReport;
 use crate::effects::Effect;
-use crate::model::Device;
+use crate::model::{Device, Rgb};
 use crate::updater::UpdateStatus;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -28,6 +30,10 @@ pub struct Settings {
     pub check_updates_on_start: bool,
     pub theme: String,
     pub fps: u32,
+    /// Color shown from power-on until the app takes over.
+    pub boot_color: Rgb,
+    /// The power-on color is installed (OpenRGB startup/shutdown profile).
+    pub boot_enabled: bool,
 }
 
 impl Default for Settings {
@@ -42,6 +48,8 @@ impl Default for Settings {
             check_updates_on_start: true,
             theme: "dark".into(),
             fps: 30,
+            boot_color: Rgb(255, 255, 255),
+            boot_enabled: false,
         }
     }
 }
@@ -95,6 +103,25 @@ pub enum ConnStatus {
     Error { message: String },
 }
 
+/// Name of the OpenRGB profile holding the power-on lighting.
+pub const BOOT_PROFILE: &str = "UniRGB Boot";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootReport {
+    pub devices: Vec<BootDeviceReport>,
+    /// OpenRGB will re-apply the color at service start and before shutdown.
+    pub profile_installed: bool,
+    pub profile_error: Option<String>,
+}
+
+/// Work that needs the engine's hardware connection.
+pub enum EngineJob {
+    Boot { color: Rgb, save: bool, reply: Sender<Result<BootReport, String>> },
+    BootDisable { reply: Sender<Result<(), String>> },
+    Resize { device_id: String, sizes: Vec<(String, u32)>, reply: Sender<Result<(), String>> },
+}
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -120,6 +147,7 @@ pub struct Inner {
     pub reconnect: bool,
     /// Lighting changed and must be written to disk (debounced).
     pub lighting_dirty_since: Option<Instant>,
+    pub jobs: Vec<EngineJob>,
 }
 
 pub struct Core {
@@ -163,6 +191,7 @@ impl Core {
                 status: ConnStatus::Disconnected,
                 reconnect: true,
                 lighting_dirty_since: None,
+                jobs: Vec::new(),
             }),
             dir,
             ui_visible: AtomicBool::new(true),

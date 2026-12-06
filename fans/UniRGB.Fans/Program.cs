@@ -189,8 +189,36 @@ namespace UniRGB.Fans
                         return 0;
                     }
 
+                    case "--hid-dump":
+                    {
+                        // Read-only diagnostics for USB fan hubs: raw RPM reports per HID interface.
+                        foreach (var info in Hw.HidDevice.Enumerate((v, p) => v == 0x0CF2 || v == 0x0416))
+                        {
+                            Console.WriteLine($"{info.Vid:x4}:{info.Pid:x4} page={info.UsagePage:x4} in={info.InputLen} out={info.OutputLen} feat={info.FeatureLen} {info.Path}");
+                            if (info.Vid != 0x0CF2 || info.FeatureLen == 0) continue;
+                            try
+                            {
+                                using (var d = Hw.HidDevice.Open(info))
+                                {
+                                    for (int k = 0; k < 3; k++)
+                                    {
+                                        d.SetFeature(Core.LianLiUniProtocol.RpmPrimer());
+                                        Thread.Sleep(30);
+                                        var r = d.GetInputReport(Core.LianLiUniProtocol.ReportId);
+                                        Console.WriteLine("   rpm report: " + BitConverter.ToString(r, 0, Math.Min(16, r.Length)));
+                                        var q = d.Read(500);
+                                        Console.WriteLine("   interrupt:  " + (q == null ? "timeout" : BitConverter.ToString(q, 0, Math.Min(16, q.Length))));
+                                        Thread.Sleep(300);
+                                    }
+                                }
+                            }
+                            catch (Exception e) { Console.WriteLine("   error: " + e.Message); }
+                        }
+                        return 0;
+                    }
+
                     default:
-                        Console.Error.WriteLine("usage: UniRGB.Fans.exe [--service | --console | --list]");
+                        Console.Error.WriteLine("usage: UniRGB.Fans.exe [--service | --console | --list | --hid-dump]");
                         return 2;
                 }
             }

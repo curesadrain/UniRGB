@@ -9,7 +9,9 @@ use tauri_plugin_autostart::ManagerExt;
 use crate::components::Components;
 use crate::conflicts::Conflicts;
 use crate::installer::LaunchMode;
-use crate::state::{Core, LightingState, Profile, Settings, Snapshot};
+use crate::ambilight::MonitorInfo;
+use crate::model::Rgb;
+use crate::state::{BootReport, Core, EngineJob, LightingState, Profile, Settings, Snapshot};
 use crate::updater::UpdaterState;
 
 type Cmd<T> = Result<T, String>;
@@ -160,4 +162,52 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Cmd<bool> {
     let r = if enabled { al.enable() } else { al.disable() };
     r.map_err(|e| e.to_string())?;
     Ok(autostart_enabled(&app))
+}
+
+/// Queues a job for the engine thread and waits for its answer.
+async fn engine_job<T: Send + 'static>(
+    core: Arc<Core>,
+    make: impl FnOnce(std::sync::mpsc::Sender<Result<T, String>>) -> EngineJob,
+) -> Cmd<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    core.lock().jobs.push(make(tx));
+    tauri::async_runtime::spawn_blocking(move || {
+        rx.recv_timeout(std::time::Duration::from_secs(90))
+            .map_err(|_| "Движок не ответил (нет подключения к OpenRGB?)".to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Shows `color` on every device, stores it in controllers that can keep it
+/// and installs it as OpenRGB's startup/shutdown profile.
+#[tauri::command]
+pub async fn apply_boot_lighting(core: State<'_, Arc<Core>>, color: Rgb, save: bool) -> Cmd<BootReport> {
+    let core = core.inner().clone();
+    engine_job(core, |reply| EngineJob::Boot { color, save, reply }).await
+}
+
+#[tauri::command]
+pub async fn disable_boot_lighting(core: State<'_, Arc<Core>>) -> Cmd<()> {
+    let core = core.inner().clone();
+    engine_job(core, |reply| EngineJob::BootDisable { reply }).await
+}
+
+#[derive(serde::Deserialize)]
+pub struct ZoneSize {
+    pub zone: String,
+    pub size: u32,
+}
+
+/// Tells OpenRGB how many LEDs hang off resizable zones (ARGB headers, hub channels).
+#[tauri::command]
+pub async fn resize_zones(core: State<'_, Arc<Core>>, device_id: String, sizes: Vec<ZoneSize>) -> Cmd<()> {
+    let core = core.inner().clone();
+    let sizes = sizes.into_iter().map(|z| (z.zone, z.size)).collect();
+    engine_job(core, |reply| EngineJob::Resize { device_id, sizes, reply }).await
+}
+
+#[tauri::command]
+pub fn list_monitors() -> Vec<MonitorInfo> {
+    crate::ambilight::monitors()
 }

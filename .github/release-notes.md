@@ -1,35 +1,32 @@
-## UNI·RGB v0.6.0 — Fan control
+## UNI·RGB v0.7.0 — Power-on color, Ambilight, hub fans
 
 ### English
-- **New "Fans" tab.** Fans and pumps get modes **Auto** (BIOS / firmware), **Fixed %** or **Curve**. The curve editor lets you drag points, double-click to add one and right-click to remove one. It has *Silent / Balanced / Max* presets and hysteresis. A curve can follow several sensors at once and uses the hottest one.
-- **UniRGB Fan Control service.** Runs in the background, so curves keep working when the window is closed. It is installed with the same single UAC prompt as OpenRGB and PawnIO.
-  - **Motherboards and GPUs:** LibreHardwareMonitor 0.9.6 covers Super I/O and EC chips from ITE, Nuvoton and Fintek, plus NVIDIA, AMD and Intel GPUs.
-  - **USB controllers:** Lian Li UNI hubs (SL, AL, SL-Infinity, SL v2, AL v2), Lian Li GALAHAD II Trinity (fan and pump), Corsair Commander Pro, NZXT Smart Device V2 / RGB & Fan Controller.
-  - NZXT Kraken and Grid, AquaComputer, ARCTIC, Razer PWM and MSI AIO work through LibreHardwareMonitor.
-- **Safety:**
-  - The service touches nothing until you pick a mode.
-  - "Auto" or stopping the service hands control back to BIOS / firmware.
-  - Losing a sensor sends the fan to 100%.
-  - Pump floors are enforced.
-  - Devices that hold their last duty after power loss and have no auto mode reset to safe fixed speeds: GALAHAD II goes to 60% fans / 100% pump, Commander Pro and NZXT go to 70%.
-- **Not verified on hardware by the developers.** The USB protocols are implemented from public documentation. Please report any problems.
+- **Fixed: the fan service would not start.** Its manifest was malformed XML, so Windows refused to launch it with a SideBySide error. A CI test now checks the manifest. *Settings → Install / update services* repairs a service that is installed but stopped.
+- **Power-on color.** *Settings → Lighting at power-on* sets one static color that shows until UniRGB starts its effects.
+  - Controllers that can store a mode get it written to their own memory and show it from power-on, BIOS included. Examples: ASUS Aura motherboards, Gigabyte GPUs.
+  - All other devices get it from the OpenRGB service. It applies an OpenRGB startup/shutdown profile early in Windows boot, before login, and again right before shutdown.
+- **Ambilight.** A new "Ambilight" effect lights a strip behind the monitor with the colors at the screen edges. You set the monitor, start corner, direction, LEDs per side (or automatic), lead-in LEDs to skip, capture depth, smoothing and saturation.
+- **Fans on hubs and ARGB headers.**
+  - On Lian Li UNI Hub SL-Infinity, set the number of fans per group. This configures the channels in OpenRGB and tells the hub the fan count, which it needs to report RPM.
+  - Motherboard ARGB headers get an LED-count setting.
+- **Per-LED colors on small zones**, such as the two LEDs of a GALAHAD II Trinity pump head.
 
 ### Українська
-- **Нова вкладка «Вентилятори»:** режими «Авто» (BIOS), «Фікс.» і «Крива», редактор кривих із пресетами та гістерезисом.
-- **Служба UniRGB Fan Control** у фоні: материнські плати й відеокарти через LibreHardwareMonitor, USB-контролери Lian Li (UNI-хаби, GALAHAD II Trinity), Corsair Commander Pro, NZXT Smart Device V2.
-- **Безпека:** доки не обрано режим, служба нічого не змінює. «Авто» або зупинка служби повертають керування BIOS. Без датчика вентилятор переходить на 100%.
+- **Виправлено: служба вентиляторів не запускалася** через пошкоджений маніфест. Додано тест у CI.
+- **Колір при ввімкненні ПК.** Пристрої, що вміють зберігати колір, показують його ще в BIOS. Решті його застосовує служба OpenRGB на початку завантаження Windows і перед вимкненням.
+- **Амбілайт**: стрічка за монітором повторює кольори країв екрана.
+- **Кількість вентиляторів на хабі SL-Infinity і світлодіодів на ARGB-роз'ємах.** Окремі кольори для кожного світлодіода малих зон.
 
 ### Русский
-- **Новая вкладка «Вентиляторы»:** режимы «Авто» (BIOS), «Фикс.» и «Кривая», редактор кривых с пресетами и гистерезисом.
-- **Служба UniRGB Fan Control** в фоне: материнские платы и видеокарты через LibreHardwareMonitor, USB-контроллеры Lian Li (UNI-хабы, GALAHAD II Trinity), Corsair Commander Pro, NZXT Smart Device V2.
-- **Безопасность:** пока режим не выбран, служба ничего не меняет. «Авто» или остановка службы возвращают управление BIOS. Без датчика вентилятор переходит на 100%.
+- **Исправлено: служба вентиляторов не запускалась** из-за повреждённого манифеста. Добавлен тест в CI.
+- **Цвет при включении ПК.** Устройства, которые умеют хранить цвет, показывают его ещё в BIOS. Остальным его применяет служба OpenRGB в начале загрузки Windows и перед выключением.
+- **Амбилайт**: лента за монитором повторяет цвета краёв экрана.
+- **Количество вентиляторов на хабе SL-Infinity и светодиодов на ARGB-разъёмах.** Отдельные цвета для каждого светодиода малых зон.
 
 ### Downloads / Завантаження / Что скачивать
-- **`UniRGB_0.6.0_Windows_x64_Setup.exe`** — installer *(recommended)*.
-- **`UniRGB_0.6.0_Windows_x64_Portable.exe`** — portable. Fan control needs the services: *Settings → Install / update services*.
-- **`UniRGB_0.6.0_Windows_x64_ClassicNSIS.exe` / `.msi`** — classic installers.
-- **`UniRGB_0.6.0_Linux_amd64.deb`**, **`UniRGB_0.6.0_Linux_x64_Portable`** — Linux. No fan control or bundled OpenRGB yet.
+- **`UniRGB_0.7.0_Windows_x64_Setup.exe`** — installer *(recommended)*.
+- **`UniRGB_0.7.0_Windows_x64_Portable.exe`** — portable.
+- **`UniRGB_0.7.0_Windows_x64_ClassicNSIS.exe` / `.msi`** — classic installers.
+- **`UniRGB_0.7.0_Linux_amd64.deb`**, **`UniRGB_0.7.0_Linux_x64_Portable`** — Linux. No fan control, Ambilight or bundled OpenRGB.
 
-Already on v0.4.x? After updating, open *Settings → OpenRGB and PawnIO → Install / update services* (one UAC prompt) to add the fan service.
-
-See `THIRD_PARTY_NOTICES.md` for licenses.
+After updating from 0.6.0, open *Settings → Install / update services* (one UAC prompt) to repair the fan service.

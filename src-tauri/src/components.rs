@@ -816,7 +816,8 @@ fn install_full_blocking(app: &AppHandle, comps: &Components) -> Result<(), Stri
     }
     #[cfg(bundled_fans)]
     {
-        let need_fans = service_state(FANS_SERVICE).is_none()
+        // Also repair a service that is installed but not running.
+        let need_fans = service_state(FANS_SERVICE) != Some(true)
             || fans_version().map_or(true, |v| version_newer(env!("CARGO_PKG_VERSION"), &v));
         if need_fans {
             let dir = stage.root.join("fans");

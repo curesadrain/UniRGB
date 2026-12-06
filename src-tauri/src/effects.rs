@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ambilight::AmbilightCfg;
 use crate::model::Rgb;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,6 +16,9 @@ pub enum EffectKind {
     Wave,
     Comet,
     Gradient,
+    /// Colors from the edges of a monitor (rendered by the engine with a
+    /// screen grab, see `ambilight.rs`).
+    Ambilight,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -28,6 +32,7 @@ pub struct Effect {
     /// `0..=1`
     pub brightness: f32,
     pub reverse: bool,
+    pub ambilight: AmbilightCfg,
 }
 
 impl Default for Effect {
@@ -38,6 +43,7 @@ impl Default for Effect {
             speed: 0.5,
             brightness: 1.0,
             reverse: false,
+            ambilight: AmbilightCfg::default(),
         }
     }
 }
@@ -78,7 +84,8 @@ pub fn render(effect: &Effect, t: f64, positions: &[f32], offset: f32, span: f32
     };
 
     match effect.kind {
-        EffectKind::Off => out.fill(Rgb::BLACK),
+        // Needs a screen grab: the engine renders it; black if called here.
+        EffectKind::Off | EffectKind::Ambilight => out.fill(Rgb::BLACK),
         EffectKind::Static => out.fill(c0.scale(b)),
         EffectKind::Breathing => {
             let k = 0.5 - 0.5 * (std::f32::consts::TAU * phase(t, r)).cos();

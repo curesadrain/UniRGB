@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { ColorPicker } from "../components/ColorPicker";
 import { Segmented, Switch } from "../components/Controls";
-import type { ComponentsInfo, Conflict, ConflictAction, ConflictsState } from "../lib/api";
+import { api, type BootReport, type ComponentsInfo, type Conflict, type ConflictAction, type ConflictsState, type Rgb } from "../lib/api";
 import { useStore } from "../lib/store";
 
 export function SettingsPage() {
@@ -70,6 +71,8 @@ export function SettingsPage() {
           <h1>Настройки</h1>
         </div>
       </header>
+
+      <BootSection />
 
       <section className="card section">
         <div className="row between">
@@ -343,7 +346,7 @@ function ComponentsSection({
   const u = c.update;
   const needsFull =
     (c.mode !== "external" && (!c.pawnioInstalled || !c.serviceInstalled)) ||
-    (c.fansSupported && (!c.fansInstalled || c.fansOutdated));
+    (c.fansSupported && (!c.fansInstalled || !c.fansRunning || c.fansOutdated));
   const updating = u.state === "checking" || u.state === "downloading" || u.state === "installing";
 
   return (
@@ -561,6 +564,107 @@ function ConflictsSection({
           {state.busy ? "Проверка…" : "Сканировать снова"}
         </button>
       </div>
+    </section>
+  );
+}
+
+const OUTCOME_LABEL: Record<BootReport["devices"][number]["result"], string> = {
+  hardware: "В ПАМЯТИ КОНТРОЛЛЕРА",
+  windows: "ПРИ ЗАГРУЗКЕ WINDOWS",
+  failed: "ОШИБКА",
+};
+
+/** Static color from power-on until the app starts its effects. */
+function BootSection() {
+  const { settings, status, toast } = useStore();
+  const [color, setColor] = useState<Rgb>(settings.bootColor ?? [255, 255, 255]);
+  const [busy, setBusy] = useState(false);
+  const [report, setReport] = useState<BootReport | null>(null);
+  const connected = status.state === "connected" || status.state === "demo";
+
+  const apply = async () => {
+    setBusy(true);
+    try {
+      const r = await api.applyBootLighting(color, true);
+      setReport(r);
+      toast(r.profileInstalled ? "Цвет включения сохранён" : `Цвет записан не везде: ${r.profileError ?? "ошибка профиля"}`);
+    } catch (e) {
+      toast(`Не удалось: ${e}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disable = async () => {
+    setBusy(true);
+    try {
+      await api.disableBootLighting();
+      setReport(null);
+      toast("Цвет при загрузке Windows отключён");
+    } catch (e) {
+      toast(`Не удалось: ${e}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card section" id="boot-lighting">
+      <div className="row between">
+        <div>
+          <p className="label">Пока UniRGB не запущен</p>
+          <h2>Подсветка при включении ПК</h2>
+        </div>
+        <span className={settings.bootEnabled ? "chip" : "chip red"}>{settings.bootEnabled ? "АКТИВНА" : "НЕ ЗАДАНА"}</span>
+      </div>
+      <div className="dim" style={{ fontSize: 13 }}>
+        Один статичный цвет для всей подсветки от включения до запуска UniRGB; эффекты начинаются, когда программа загрузится.
+        Контроллеры, которые умеют хранить цвет (материнская плата ASUS Aura, видеокарты Gigabyte и др.), покажут его сразу
+        при включении, ещё на экране BIOS. Остальные получают его от службы OpenRGB в начале загрузки Windows (до входа в
+        систему) и перед выключением.
+      </div>
+      <div className="editor-grid">
+        <ColorPicker colors={[color]} slotCount={1} onChange={(c) => setColor(c[0] ?? color)} />
+        <div className="stack" style={{ gap: 10, alignSelf: "end" }}>
+          <button type="button" className="btn primary" disabled={busy || !connected} onClick={apply}>
+            {busy ? "Запись…" : "Записать цвет включения"}
+          </button>
+          {settings.bootEnabled && (
+            <button type="button" className="btn" disabled={busy || !connected} onClick={disable}>
+              Отключить
+            </button>
+          )}
+          {!connected && <small className="dim">Нужно подключение к OpenRGB</small>}
+        </div>
+      </div>
+      {report && (
+        <div>
+          {report.devices.map((d) => (
+            <div className="setting" key={d.id}>
+              <div className="text">
+                <span>{d.name}</span>
+                <small>
+                  {d.result === "failed"
+                    ? d.error
+                    : d.result === "hardware"
+                      ? `Режим «${d.mode}» записан в устройство — горит с момента включения`
+                      : `Режим «${d.mode}»: устройство не хранит цвет, его применит служба OpenRGB`}
+                </small>
+              </div>
+              <span className={d.result === "failed" ? "chip red" : "chip"}>{OUTCOME_LABEL[d.result]}</span>
+            </div>
+          ))}
+          {!report.profileInstalled && (
+            <div className="setting">
+              <div className="text">
+                <span>Профиль загрузки OpenRGB</span>
+                <small>{report.profileError}</small>
+              </div>
+              <span className="chip red">НЕ УСТАНОВЛЕН</span>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

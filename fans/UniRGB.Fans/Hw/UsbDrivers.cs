@@ -84,8 +84,24 @@ namespace UniRGB.Fans.Hw
     // Lian Li UNI FAN hubs (SL / AL / SL-Infinity / SL v2 / AL v2)
     // -----------------------------------------------------------------------
 
-    sealed class LianLiUniProvider : UsbProvider
+    sealed class LianLiUniProvider : UsbProvider, IHubProvider
     {
+        public string HubKey => Key;
+        public int Groups => LianLiUniProtocol.HasQuantity(_family) ? 4 : 0;
+        public int[] Fans { get; private set; }
+
+        public void ApplyFans(int[] fans)
+        {
+            if (Groups == 0 || fans == null || fans.Length != 4) return;
+            for (int g = 0; g < 4; g++)
+            {
+                Dev.SetFeature(LianLiUniProtocol.FanQuantity(g, fans[g]));
+                Pause();
+            }
+            Fans = fans.Select(f => Math.Max(0, Math.Min(4, f))).ToArray();
+            Log.Write($"{Name}: fans per group {string.Join(",", Fans)}");
+        }
+
         readonly UniFamily _family;
         readonly Channel[] _ch = new Channel[4];
         public override string Name { get; }

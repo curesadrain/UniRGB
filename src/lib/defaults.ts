@@ -1,4 +1,18 @@
-import type { Effect } from "./api";
+import type { AmbilightCfg, Effect } from "./api";
+
+export const DEFAULT_AMBILIGHT: AmbilightCfg = {
+  monitor: 0,
+  start: "bottomLeft",
+  clockwise: true,
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+  skip: 0,
+  depth: 0.12,
+  smoothing: 0.5,
+  saturation: 1.2,
+};
 
 /**
  * Lives in its own module on purpose: `api.ts` and `webFallback.ts` both need

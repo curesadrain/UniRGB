@@ -1,3 +1,5 @@
+using System.IO;
+using System.Xml.Linq;
 using System.Collections.Generic;
 using System.Linq;
 using UniRGB.Fans.Core;
@@ -109,6 +111,11 @@ public class LianLiTests
         Assert.Equal(new byte[] { 0xE0, 16, 49, 0x11, 0, 0 }, LianLiUniProtocol.MotherboardSync(UniFamily.SL, 0));
         Assert.Equal(new byte[] { 0xE0, 16, 66, 0x88, 0, 0 }, LianLiUniProtocol.MotherboardSync(UniFamily.AL, 3));
         Assert.Equal(new byte[] { 0xE0, 80, 0 }, LianLiUniProtocol.RpmPrimer());
+        // L-Connect setFanQuantity, as documented by FanControl.LianLi (SlInfinityLightingEncoder.EncodeQuantity).
+        Assert.Equal(new byte[] { 0xE0, 16, 96, 1, 3, 0, 0 }, LianLiUniProtocol.FanQuantity(0, 3));
+        Assert.Equal(new byte[] { 0xE0, 16, 96, 4, 4, 0, 0 }, LianLiUniProtocol.FanQuantity(3, 9));
+        Assert.True(LianLiUniProtocol.HasQuantity(UniFamily.SLI));
+        Assert.False(LianLiUniProtocol.HasQuantity(UniFamily.SL));
     }
 
     [Fact]
@@ -172,5 +179,21 @@ public class CorsairNzxtTests
         Assert.Equal(1500, NzxtSmart2Protocol.DecodeStatus(s)[0]);
         Assert.True(NzxtSmart2Protocol.Connected(s, 0));
         Assert.False(NzxtSmart2Protocol.Connected(s, 1));
+    }
+}
+
+public class PackagingTests
+{
+    // A malformed manifest makes Windows refuse to start the service at all
+    // (SideBySide error, "service not started"), so guard it in CI.
+    [Fact]
+    public void Manifest_is_well_formed_xml()
+    {
+        var dir = System.AppContext.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, "UniRGB.Fans", "app.manifest")))
+            dir = Path.GetDirectoryName(dir);
+        Assert.NotNull(dir);
+        var doc = XDocument.Load(Path.Combine(dir, "UniRGB.Fans", "app.manifest"));
+        Assert.Equal("assembly", doc.Root.Name.LocalName);
     }
 }

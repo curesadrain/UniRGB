@@ -4,7 +4,8 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- Runs as a LocalSystem service; --list / --console need an elevated prompt for PawnIO. -->
+        <!-- Runs as a LocalSystem service. The list and console modes need an elevated prompt for PawnIO.
+             XML comments must never contain a double hyphen: Windows then refuses to start the exe. -->
         <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
       </requestedPrivileges>
     </security>

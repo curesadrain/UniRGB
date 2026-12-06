@@ -42,6 +42,16 @@ namespace UniRGB.Fans.Hw
         public double? Rpm { get; set; }
     }
 
+    /// <summary>A hub that must be told how many fans hang off each group.</summary>
+    public interface IHubProvider
+    {
+        string HubKey { get; }
+        string Name { get; }
+        int Groups { get; }
+        int[] Fans { get; }
+        void ApplyFans(int[] fans);
+    }
+
     public interface IProvider : IDisposable
     {
         string Name { get; }
